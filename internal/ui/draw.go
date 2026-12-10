@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	mint "github.com/CurtisD4q/min-kit"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -132,25 +133,11 @@ func (s style) over(base style) style {
 	return s
 }
 
-var rubyKeywords = map[string]bool{
-	"do": true, "end": true, "if": true, "elsif": true, "else": true, "unless": true, "while": true,
-	"until": true, "case": true, "when": true, "then": true, "def": true, "return": true, "and": true,
-	"or": true, "not": true, "nil": true, "true": true, "false": true, "begin": true, "rescue": true,
-	"ensure": true, "break": true, "next": true, "yield": true, "self": true, "in": true, "loop": true,
-	"live_loop": true, "in_thread": true, "define": true, "with_fx": true, "sync": true, "cue": true,
-	"stop": true, "density": true, "at": true,
-}
-
-var soundWords = map[string]bool{
-	"play": true, "sample": true, "sleep": true, "synth": true, "play_chord": true, "play_pattern": true,
-	"play_pattern_timed": true, "use_synth": true, "with_synth": true, "use_bpm": true, "with_bpm": true,
-	"wait": true, "puts": true,
-}
-
 func isIdent(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
-// drawCode paints one line of Ruby with light syntax colouring: keywords,
-// sound calls, :symbols, "strings", numbers and # comments.
+// drawCode paints one line of Glicol with light colouring: a chain's name
+// and its colon, nodes, >>, ~references, \samples, numbers, the _ rests
+// of a seq, `code` and // comments.
 func (a *App) drawCode(f *frame, x, y int, line []rune, left, w int, base style) {
 	th := a.th
 	put := func(i int, r rune, s style) {
@@ -158,60 +145,72 @@ func (a *App) drawCode(f *frame, x, y int, line []rune, left, w int, base style)
 			f.put(x+i-left, y, r, s.over(base))
 		}
 	}
+	// where the chain's name ends, when the line begins one ("bass:")
+	head := -1
+	if m := chainHead.FindStringSubmatchIndex(string(line)); m != nil {
+		head = len([]rune(string(line)[:m[3]]))
+	}
 	i := 0
 	for i < len(line) {
 		r := line[i]
 		switch {
-		case r == '#':
+		case r == '/' && i+1 < len(line) && line[i+1] == '/':
 			for ; i < len(line); i++ {
 				put(i, line[i], th.Comment)
 			}
-		case r == '"' || r == '\'':
-			q := r
+		case r == '`':
 			put(i, r, th.String)
 			for i++; i < len(line); i++ {
 				put(i, line[i], th.String)
-				if line[i] == '\\' && i+1 < len(line) {
-					i++
-					put(i, line[i], th.String)
-					continue
-				}
-				if line[i] == q {
+				if line[i] == '`' {
 					i++
 					break
 				}
 			}
-		case r == ':' && i+1 < len(line) && (unicode.IsLetter(line[i+1]) || line[i+1] == '_') && (i == 0 || !isIdent(line[i-1]) && line[i-1] != ':'):
+		case r == '>' && i+1 < len(line) && line[i+1] == '>':
+			put(i, r, th.Keyword)
+			put(i+1, '>', th.Keyword)
+			i += 2
+		case i < head:
+			for ; i < head; i++ {
+				put(i, line[i], th.Label)
+			}
+			for ; i < len(line) && line[i] != ':'; i++ {
+				put(i, line[i], th.Text)
+			}
+			if i < len(line) {
+				put(i, ':', th.Label)
+				i++
+			}
+		case r == '~' && i+1 < len(line) && unicode.IsLetter(line[i+1]):
 			put(i, r, th.Symbol)
-			for i++; i < len(line) && (isIdent(line[i]) || line[i] == '?'); i++ {
+			for i++; i < len(line) && isIdent(line[i]); i++ {
 				put(i, line[i], th.Symbol)
 			}
-		case unicode.IsDigit(r) && (i == 0 || !isIdent(line[i-1])):
-			for ; i < len(line) && (unicode.IsDigit(line[i]) || line[i] == '.'); i++ {
+		case r == '\\' && i+1 < len(line) && isIdent(line[i+1]):
+			put(i, r, th.String)
+			for i++; i < len(line) && (isIdent(line[i]) || line[i] == '-'); i++ {
+				put(i, line[i], th.String)
+			}
+		case r == '_' && (i == 0 || !unicode.IsLetter(line[i-1])) && (i+1 >= len(line) || !unicode.IsLetter(line[i+1])):
+			put(i, r, th.Comment) // a rest in a seq
+			i++
+		case (unicode.IsDigit(r) || r == '-' && i+1 < len(line) && unicode.IsDigit(line[i+1])) && (i == 0 || !unicode.IsLetter(line[i-1])):
+			put(i, r, th.Number)
+			for i++; i < len(line) && (unicode.IsDigit(line[i]) || line[i] == '.'); i++ {
 				put(i, line[i], th.Number)
 			}
-		case isIdent(r):
+		case unicode.IsLetter(r):
 			j := i
-			for j < len(line) && (isIdent(line[j]) || line[j] == '?' || line[j] == '!') {
+			for j < len(line) && isIdent(line[j]) {
 				j++
 			}
-			word := string(line[i:j])
 			s := th.Text
-			label := j < len(line) && line[j] == ':' && (j+1 >= len(line) || line[j+1] != ':')
-			switch {
-			case label:
-				s = th.Label
-			case rubyKeywords[word]:
-				s = th.Keyword
-			case soundWords[word]:
+			if glicol.Nodes[string(line[i:j])] {
 				s = th.Call
 			}
 			for ; i < j; i++ {
 				put(i, line[i], s)
-			}
-			if label {
-				put(i, ':', th.Label)
-				i++
 			}
 		default:
 			put(i, r, th.Text)
@@ -219,6 +218,9 @@ func (a *App) drawCode(f *frame, x, y int, line []rune, left, w int, base style)
 		}
 	}
 }
+
+// chainHead is a line that begins a chain: its name (group 1) and colon.
+var chainHead = regexp.MustCompile(`^\s*(~?[a-z][a-z0-9_]*)\s*:`)
 
 // ---- toast / prompt row ------------------------------------------------------------
 

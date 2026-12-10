@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -378,13 +379,23 @@ func (s *Seq) try(code string, play bool) error {
 	return &glicolvm.Error{Text: why}
 }
 
+// refusal is the note for code Glicol refused, in plain words.
+func refusal(code string, err error) Note {
+	n := Note{Kind: "err", Text: err.Error()}
+	var refused *glicolvm.Error
+	if errors.As(err, &refused) {
+		n.Line, n.Text = refused.Line, refused.Text
+		if lines := strings.Split(code, "\n"); refused.Line >= 1 && refused.Line <= len(lines) {
+			n.Text = glicol.Explain(refused.Text, lines[refused.Line-1], refused.Col)
+		}
+	}
+	return n
+}
+
 func (s *Seq) run(id int, code string) {
 	if err := s.try(code, true); err != nil {
-		n := Note{Kind: "err", Text: err.Error(), RunID: id}
-		var refused *glicolvm.Error
-		if errors.As(err, &refused) {
-			n.Line, n.Text = refused.Line, refused.Text
-		}
+		n := refusal(code, err)
+		n.RunID = id
 		s.note(n)
 		return
 	}
@@ -447,16 +458,10 @@ func (s *Seq) Check(code string) []Note {
 	if err := s.Err(); err != nil {
 		return []Note{{Kind: "err", Text: err.Error()}}
 	}
-	err := s.try(code, true)
-	if err == nil {
-		return nil
+	if err := s.try(code, true); err != nil {
+		return []Note{refusal(code, err)}
 	}
-	n := Note{Kind: "err", Text: err.Error()}
-	var refused *glicolvm.Error
-	if errors.As(err, &refused) {
-		n.Line, n.Text = refused.Line, refused.Text
-	}
-	return []Note{n}
+	return nil
 }
 
 // Render plays code through the engine without a sound device: seconds of
