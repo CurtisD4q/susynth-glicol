@@ -22,6 +22,13 @@ struct Host {
     scratch: Engine<BLOCK>,
     out: [f32; BLOCK * 2],
     err: Vec<u8>,
+    // The chains that are heard (those whose names do not start with ~), in
+    // the order of their names, and each one's own sound for the last block.
+    chains: Vec<String>,
+    names: Vec<u8>,
+    taps: Vec<f32>,
+    changed: bool,
+    generation: u32,
 }
 
 impl Host {
@@ -31,6 +38,11 @@ impl Host {
             scratch: Engine::new(),
             out: [0.0; BLOCK * 2],
             err: Vec::new(),
+            chains: Vec::new(),
+            names: Vec::new(),
+            taps: Vec::new(),
+            changed: false,
+            generation: 0,
         };
         // The host decides when a change lands; Glicol's own wait for the
         // next bar is turned off.
@@ -155,6 +167,7 @@ pub unsafe extern "C" fn gl_update(ptr: *const u8, len: usize) -> u32 {
             return h.err.len() as u32;
         }
         h.main.update_with_code(code);
+        h.changed = true;
         0
     })
 }
@@ -169,6 +182,9 @@ pub extern "C" fn gl_error() -> *const u8 {
 /// Renders one block and returns where it is: `gl_block()` frames of
 /// interleaved stereo, 32-bit floats. The memory is the engine's and is
 /// written again by the next call.
+///
+/// Each heard chain's own sound for the same block is at `gl_taps`; the
+/// chains add up to this block.
 #[no_mangle]
 pub extern "C" fn gl_process() -> *const f32 {
     with(|h| {
@@ -178,8 +194,71 @@ pub extern "C" fn gl_process() -> *const f32 {
             h.out[2 * i] = l[i];
             h.out[2 * i + 1] = r[i];
         }
+        if h.changed {
+            // The change was taken in by this block: the chains may differ.
+            h.changed = false;
+            h.chains = h
+                .main
+                .index_info
+                .keys()
+                .filter(|k| !k.contains('~'))
+                .cloned()
+                .collect();
+            h.chains.sort();
+            h.names = h.chains.join("\n").into_bytes();
+            h.taps.resize(h.chains.len() * BLOCK * 2, 0.0);
+            h.generation = h.generation.wrapping_add(1);
+        }
+        for (c, name) in h.chains.iter().enumerate() {
+            let tap = &mut h.taps[c * BLOCK * 2..(c + 1) * BLOCK * 2];
+            let Some(end) = h.main.index_info.get(name).and_then(|chain| chain.last()) else {
+                tap.fill(0.0);
+                continue;
+            };
+            // A chain that ends in one channel is heard on both, as Glicol's
+            // own output has it.
+            let bufs = &h.main.context.graph[*end].buffers;
+            let (l, r) = (&bufs[0], bufs.get(1).unwrap_or(&bufs[0]));
+            for i in 0..BLOCK {
+                tap[2 * i] = l[i];
+                tap[2 * i + 1] = r[i];
+            }
+        }
         h.out.as_ptr()
     })
+}
+
+/// A number that changes each time a block takes in new code: the host
+/// reads the chains' names again when it does.
+#[no_mangle]
+pub extern "C" fn gl_generation() -> u32 {
+    with(|h| h.generation)
+}
+
+/// How many chains are heard.
+#[no_mangle]
+pub extern "C" fn gl_chain_count() -> u32 {
+    with(|h| h.chains.len() as u32)
+}
+
+/// The heard chains' names, in order, with a newline between.
+#[no_mangle]
+pub extern "C" fn gl_chain_names() -> *const u8 {
+    with(|h| h.names.as_ptr())
+}
+
+/// The length of `gl_chain_names` in bytes.
+#[no_mangle]
+pub extern "C" fn gl_chain_names_len() -> u32 {
+    with(|h| h.names.len() as u32)
+}
+
+/// Each chain's own sound for the last block, one after another in the
+/// order of `gl_chain_names`: `gl_block()` frames of interleaved stereo
+/// each.
+#[no_mangle]
+pub extern "C" fn gl_taps() -> *const f32 {
+    with(|h| h.taps.as_ptr())
 }
 
 /// Adds a sample that `sp` can play by name (`sp \name`). `data` holds
@@ -203,8 +282,11 @@ pub unsafe extern "C" fn gl_add_sample(
     };
     // Glicol keeps a 'static reference to a sample, so it is copied once
     // and never freed.
-    let kept: &'static [f32] =
-        Box::leak(std::slice::from_raw_parts(data, floats).to_vec().into_boxed_slice());
+    let kept: &'static [f32] = Box::leak(
+        std::slice::from_raw_parts(data, floats)
+            .to_vec()
+            .into_boxed_slice(),
+    );
     let name = format!("\\{}", name.trim_start_matches('\\'));
     with(|h| {
         for e in [&mut h.main, &mut h.scratch] {
@@ -249,9 +331,15 @@ mod tests {
         // 440 Hz at 48 kHz: the left channel crosses zero upward 440 times a
         // second.
         let left: Vec<f32> = v.iter().step_by(2).copied().collect();
-        let ups = left.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        let ups = left
+            .windows(2)
+            .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+            .count();
         let want = 440.0 * left.len() as f32 / 48000.0;
-        assert!((ups as f32 - want).abs() <= 1.0, "{ups} crossings, want {want}");
+        assert!(
+            (ups as f32 - want).abs() <= 1.0,
+            "{ups} crossings, want {want}"
+        );
     }
 
     #[test]
@@ -301,7 +389,16 @@ mod tests {
         let click = [0.5f32; 64];
         let name = "click";
         assert_eq!(
-            unsafe { gl_add_sample(name.as_ptr(), name.len(), click.as_ptr(), click.len(), 1, 48000) },
+            unsafe {
+                gl_add_sample(
+                    name.as_ptr(),
+                    name.len(),
+                    click.as_ptr(),
+                    click.len(),
+                    1,
+                    48000,
+                )
+            },
             0
         );
         update("o: seq 60 >> sp \\click").unwrap();
@@ -319,5 +416,38 @@ mod tests {
         update(code).unwrap();
         let b = render(8);
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn the_chains_add_up_to_the_mix() {
+        gl_init(48000, 120.0, 42);
+        let code = "lead: sin 440 >> mul 0.2 >> pan ~lfo\n\
+                    bass: saw 55 >> lpf 300.0 1.0 >> mul 0.3\n\
+                    ~lfo: sin 2 >> mul 0.5 >> add 0.5\n\
+                    drums: seq 60 60 >> bd 0.2 >> mul ~lfo";
+        update(code).unwrap();
+        for block in 0..20 {
+            let mix = unsafe { std::slice::from_raw_parts(gl_process(), BLOCK * 2) }.to_vec();
+            assert_eq!(gl_chain_count(), 3);
+            let names = unsafe {
+                std::slice::from_raw_parts(gl_chain_names(), gl_chain_names_len() as usize)
+            };
+            assert_eq!(names, b"bass\ndrums\nlead");
+            let taps = unsafe { std::slice::from_raw_parts(gl_taps(), 3 * BLOCK * 2) };
+            for i in 0..BLOCK * 2 {
+                let sum: f32 = (0..3).map(|c| taps[c * BLOCK * 2 + i]).sum();
+                assert!(
+                    (sum - mix[i]).abs() < 1e-5,
+                    "block {block} sample {i}: {sum} vs {}",
+                    mix[i]
+                );
+            }
+            assert!(peak(&taps[..BLOCK * 2]) > 0.0 && peak(&taps[2 * BLOCK * 2..]) > 0.0);
+        }
+        let before = gl_generation();
+        update("only: sin 220 >> mul 0.1").unwrap();
+        gl_process();
+        assert_ne!(gl_generation(), before);
+        assert_eq!(gl_chain_count(), 1);
     }
 }
