@@ -14,10 +14,10 @@ test:
 	go vet ./... && CGO_ENABLED=1 go test -race ./...
 
 run: build
-	./$(NAME) examples/first.syn
+	./$(NAME) examples/first.glicol
 
 demo: build
-	./$(NAME) render -cycles 8 -o demo.wav examples/first.syn
+	./$(NAME) render -seconds 16 -o demo.wav examples/first.glicol
 
 # Installs into ~/.local/bin; `make install FLAGS=--system` for /usr/local.
 # Afterwards this folder can be deleted.

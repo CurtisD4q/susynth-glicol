@@ -333,9 +333,9 @@ func (a *App) badges() []mint.Badge {
 	} else {
 		out = append(out, mint.Badge{Text: "rec off", Kind: mint.BadgeIdle, Lead: true})
 	}
-	if a.vm != nil && !a.vm.IsReady() {
-		// Ruby is still starting (compiling, on a first run): code waits for it
-		out = append(out, mint.Badge{Text: a.vm.Status(), Kind: mint.BadgeWarn})
+	if a.seq != nil && !a.seq.IsReady() {
+		// Glicol is still starting (compiling, on a first run): code waits for it
+		out = append(out, mint.Badge{Text: a.seq.Status(), Kind: mint.BadgeWarn})
 	}
 	if v.Underruns > 0 {
 		a.noteDropouts(v)
@@ -386,8 +386,8 @@ func (a *App) badges() []mint.Badge {
 		}
 		out = append(out, mint.Badge{Text: "Link · " + txt.Count(st.Peers, "peer"), Short: fmt.Sprintf("Link %d", st.Peers), Kind: kind})
 	}
-	if a.seq != nil && a.seq.ChangeOn() != "beat" {
-		out = append(out, mint.Badge{Text: "changes: next " + a.seq.ChangeOn(), Kind: mint.BadgeIdle})
+	if a.seq != nil && a.seq.ChangeOn() != "bar" {
+		out = append(out, mint.Badge{Text: "changes: at once", Kind: mint.BadgeIdle})
 	}
 	if a.page == pagePlay && a.cfg.CodeOnly {
 		// the editor alone: how to bring a tool back

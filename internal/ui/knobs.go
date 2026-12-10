@@ -120,13 +120,10 @@ func (a *App) nudge(dir int, big bool) {
 
 // heardWhen says when a change will be heard.
 func (a *App) heardWhen() string {
-	switch a.seq.ChangeOn() {
-	case "bar":
-		return "on the next bar"
-	case "pass":
-		return "on the loop's next pass"
+	if a.seq.ChangeOn() == "now" {
+		return "at once"
 	}
-	return "on the next beat"
+	return "on the next bar"
 }
 
 // filterKey sweeps the low-pass filter of the loop under the cursor: d < 0

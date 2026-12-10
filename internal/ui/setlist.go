@@ -9,12 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/susynth/susynth-glicol/internal/live"
-	"github.com/susynth/susynth-glicol/internal/midi"
 	"github.com/susynth/susynth-glicol/internal/paths"
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
-	"github.com/susynth/susynth-glicol/internal/synth"
-	"path/filepath"
 )
 
 // ---- set list (performance mode) -----------------------------------------------------
@@ -141,58 +136,5 @@ func (a *App) liveStep(d int) {
 // given number of seconds and writes what it played as a Standard MIDI File.
 // The music that is playing is not interrupted.
 func (a *App) exportMIDI(seconds int) {
-	if ns := a.seq.Check(a.ed.Text()); len(ns) > 0 {
-		a.errs = nil
-		for _, n := range ns {
-			a.errs = append(a.errs, codeErr{Line: n.Line - 1, Text: n.Text})
-		}
-		a.say("cannot export: fix the syntax error first", true)
-		return
-	}
-	code := a.ed.Text()
-	a.say(fmt.Sprintf("exporting %d seconds of MIDI…", seconds), false)
-	go func() {
-		vm := rubyvm.Start(paths.CacheDir())
-		defer vm.Close()
-		vm.SetTables(synth.SynthNames(), synth.SampleTable())
-		<-vm.Ready()
-		msg, isErr := func() (string, bool) {
-			if err := vm.Err(); err != nil {
-				return "export failed: " + err.Error(), true
-			}
-			hits, bpm, ns, err := live.Collect(vm, code, float64(seconds))
-			if err != nil {
-				return "export failed: " + err.Error(), true
-			}
-			for _, n := range ns {
-				if n.Kind == "err" {
-					return "export stopped by an error: " + n.Text, true
-				}
-			}
-			notes, names, skipped := midi.FromHits(hits, bpm)
-			if len(notes) == 0 {
-				return "nothing to export: no drum or note sounds", true
-			}
-			if _, err := paths.Ensure(paths.RecordingsDir()); err != nil {
-				return "cannot create folder: " + err.Error(), true
-			}
-			path := filepath.Join(paths.RecordingsDir(), "set-"+time.Now().Format("20060102-150405")+".mid")
-			f, err := os.Create(path)
-			if err == nil {
-				err = midi.WriteSMF(f, bpm, names, notes)
-				if cerr := f.Close(); err == nil {
-					err = cerr
-				}
-			}
-			if err != nil {
-				return "export failed: " + err.Error(), true
-			}
-			m := fmt.Sprintf("exported %d notes, %ds → %s", len(notes), seconds, path)
-			if skipped > 0 {
-				m += fmt.Sprintf(" (%d sample hits skipped)", skipped)
-			}
-			return m, false
-		}()
-		a.later(msg, isErr)
-	}()
+	a.say("there is no MIDI export for Glicol: it makes sound, not notes. Record a WAV instead", true)
 }

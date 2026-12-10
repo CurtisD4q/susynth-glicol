@@ -9,13 +9,13 @@ import (
 	txt "github.com/CurtisD4q/min-base/text"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
+	"github.com/susynth/susynth-glicol/internal/glicol"
 )
 
 // Details.
 //
 // The Sets and Recordings pages show, beside the list, a Details pane for
-// the row under the cursor: for a set, its live loops and
+// the row under the cursor: for a set, its chains and
 // the start of its code; for a recording, how long it is and where it is.
 
 // setPreview is a set's code, read once and kept until the set changes.
@@ -37,9 +37,7 @@ func (a *App) previewSet(s setInfo) setPreview {
 		if b, err := os.ReadFile(path); err == nil {
 			text := string(b)
 			p.lines = strings.Split(strings.TrimRight(text, "\n"), "\n")
-			for name := range rubyvm.LiveLoopNames(text) {
-				p.loops = append(p.loops, ":"+name)
-			}
+			p.loops = append(p.loops, glicol.Heard(text)...)
 			sort.Strings(p.loops)
 		}
 	}
@@ -70,7 +68,7 @@ func (a *App) drawDetails(f *frame, x, y, w, h int) {
 		line(s.name, bold)
 		line(fmt.Sprintf("%s · modified %s", txt.Count(s.lines, "line"), s.mod.Format("2006-01-02 15:04")), th.Muted)
 		if len(p.loops) > 0 {
-			line("live loops: "+strings.Join(p.loops, " "), th.Muted)
+			line("chains: "+strings.Join(p.loops, " "), th.Muted)
 		}
 		if s.name == a.setName {
 			if a.dirty {

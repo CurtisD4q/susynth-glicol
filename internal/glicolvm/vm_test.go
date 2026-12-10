@@ -187,3 +187,87 @@ func TestNotANumberIsSilence(t *testing.T) {
 		t.Skip("this Glicol gave numbers for note 6060")
 	}
 }
+
+func TestChainsAddUpToTheMix(t *testing.T) {
+	code := "lead: sin 440 >> mul 0.2\nbass: saw 55 >> lpf 300.0 1.0 >> mul 0.3\n~lfo: sin 2 >> mul 0.5 >> add 0.5\ndrums: seq 60 60 >> bd 0.2 >> mul ~lfo"
+	a, b := start(t), start(t)
+	for _, v := range []*VM{a, b} {
+		if err := v.Update(code); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mix := make([]float32, 2*1000)
+	for round := 0; round < 5; round++ { // 1000 frames is not a whole number of blocks
+		if err := a.Read(mix); err != nil {
+			t.Fatal(err)
+		}
+		names, bufs, err := b.Chains(1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(names) != 3 || names[0] != "bass" || names[1] != "drums" || names[2] != "lead" {
+			t.Fatalf("chains %v", names)
+		}
+		for i := range mix {
+			sum := bufs[0][i] + bufs[1][i] + bufs[2][i]
+			if d := sum - mix[i]; d > 1e-5 || d < -1e-5 {
+				t.Fatalf("round %d sample %d: chains %v, mix %v", round, i, sum, mix[i])
+			}
+		}
+	}
+}
+
+func TestWaitForBarAndClear(t *testing.T) {
+	v := start(t)
+	if err := v.WaitForBar(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Update("a: sin 220 >> mul 0.1"); err != nil {
+		t.Fatal(err)
+	}
+	names, _, _ := v.Chains(4800)
+	if len(names) != 1 || v.Taken() != 0 {
+		t.Fatalf("first code: chains %v, taken %d", names, v.Taken())
+	}
+	if err := v.Update("a: sin 220 >> mul 0.1\nb: sin 330 >> mul 0.1"); err != nil {
+		t.Fatal(err)
+	}
+	// Half a bar on: not yet. Past the bar line (96000 frames): there.
+	names, _, _ = v.Chains(48000)
+	if len(names) != 1 || v.Taken() != 0 {
+		t.Fatalf("before the bar: chains %v, taken %d", names, v.Taken())
+	}
+	names, bufs, _ := v.Chains(48000)
+	if len(names) != 2 || v.Taken() != 1 {
+		t.Fatalf("after the bar: chains %v, taken %d", names, v.Taken())
+	}
+	// b begins on the block that reaches the bar line: silent before it.
+	first := -1
+	for i := 0; i < len(bufs[1]); i += 2 {
+		if bufs[1][i] != 0 {
+			first = i / 2
+			break
+		}
+	}
+	if want := 96000 - 4800 - 48000; first < want-2*v.Block() || first > want+1 {
+		t.Fatalf("b begins at frame %d of the call, want about %d", first, want)
+	}
+	if err := v.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if names, _, _ := v.Chains(480); len(names) != 0 {
+		t.Fatalf("after Clear: %v", names)
+	}
+}
+
+func TestACrashIsAnError(t *testing.T) {
+	v := start(t)
+	// Glicol 0.13.5's pan panics when its place is a number.
+	if err := v.Update("o: sin 440 >> pan 0.5"); err != nil {
+		t.Skip("this Glicol refuses the code before it can crash:", err)
+	}
+	out := make([]float32, 512)
+	if err := v.Read(out); err == nil {
+		t.Skip("this Glicol plays pan with a number")
+	}
+}

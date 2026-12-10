@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/glicol"
 )
 
 // The Tracks pane can take the keys (Alt+c), as the Mixer's strips do: ↑↓
@@ -185,7 +186,7 @@ func (a *App) tracksKeyOn(k key, page bool) {
 	}
 }
 
-// gotoLoop puts the editor's cursor on the live_loop called name.
+// gotoLoop puts the editor's cursor on the chain called name.
 func (a *App) gotoLoop(name string) bool {
 	for i := range a.ed.lines {
 		if m := loopRe.FindStringSubmatch(a.ed.Line(i)); m != nil && m[1] == name {
@@ -199,14 +200,16 @@ func (a *App) gotoLoop(name string) bool {
 	return false
 }
 
-// loopOnCursor is the live_loop the editor's cursor is in, by name.
+// loopOnCursor is the heard chain the editor's cursor is in, by name ("" in
+// a chain that is not heard, such as ~lfo, or in none).
 func (a *App) loopOnCursor() string {
 	if a.ed == nil {
 		return ""
 	}
-	for i := min(a.ed.row, len(a.ed.lines)-1); i >= 0; i-- {
-		if m := loopRe.FindStringSubmatch(a.ed.Line(i)); m != nil {
-			return m[1]
+	line := min(a.ed.row, len(a.ed.lines)-1) + 1
+	for _, c := range glicol.Chains(a.ed.Text()) {
+		if line >= c.First && line <= c.Last && !strings.HasPrefix(c.Name, "~") {
+			return c.Name
 		}
 	}
 	return ""

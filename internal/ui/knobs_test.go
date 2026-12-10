@@ -50,23 +50,24 @@ func TestNumberAt(t *testing.T) {
 
 func TestNudgeChangesTheNumberAndUndoes(t *testing.T) {
 	a := testApp()
-	a.ed.row, a.ed.col = 2, 9 // "  play 60" with the cursor after 60
+	a.ed.SetText("// bpm 120\nbass: saw 55\n  >> mul 60\n")
+	a.ed.row, a.ed.col = 2, 11 // "  >> mul 60" with the cursor after 60
 	a.handleKey(key{kind: kUp, ctrl: true})
 	a.handleKey(key{kind: kUp, ctrl: true})
 	a.handleKey(key{kind: kDown, ctrl: true, shift: true})
-	if got := a.ed.Line(2); got != "  play 52" {
+	if got := a.ed.Line(2); got != "  >> mul 52" {
 		t.Fatalf("line %q", got)
 	}
 	if !strings.Contains(a.status, "62 → 52") {
 		t.Fatalf("status %q", a.status)
 	}
 	a.ed.Undo()
-	if got := a.ed.Line(2); got != "  play 60" {
+	if got := a.ed.Line(2); got != "  >> mul 60" {
 		t.Fatalf("one undo should take every nudge back: %q", got)
 	}
 	// Esc then ↑ does the same where Ctrl+↑ is taken
 	a.handleKey(key{kind: kUp, alt: true})
-	if got := a.ed.Line(2); got != "  play 61" || a.ed.row != 2 {
+	if got := a.ed.Line(2); got != "  >> mul 61" || a.ed.row != 2 {
 		t.Fatalf("Esc ↑: line %q row %d", got, a.ed.row)
 	}
 	// off a number, Ctrl+↑ says how it works and the cursor stays
@@ -96,7 +97,7 @@ func TestLitRowsFollowEdits(t *testing.T) {
 	if _, ok := lit[4]; !ok || len(lit) != 1 {
 		t.Fatalf("lit rows %v, want row 4 (line 3 moved down two)", lit)
 	}
-	if s, e := litSpan([]rune(a.ed.Line(4))); a.ed.Line(4)[s:e] != "play 60" {
+	if s, e := litSpan([]rune(a.ed.Line(4))); a.ed.Line(4)[s:e] != ">> lpf 300.0 1.0" {
 		t.Fatalf("lit span %q", a.ed.Line(4)[s:e])
 	}
 	for in, want := range map[string]string{
@@ -110,7 +111,7 @@ func TestLitRowsFollowEdits(t *testing.T) {
 		}
 	}
 	screen := strings.Join(a.drawRows(110), "\n")
-	if !strings.Contains(screen, "play 60") {
+	if !strings.Contains(screen, ">> lpf 300.0 1.0") {
 		t.Fatal(screen)
 	}
 }

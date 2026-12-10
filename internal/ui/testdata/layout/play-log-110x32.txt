@@ -1,10 +1,10 @@
   code  ^E run block · Alt+Enter run all                         log  Alt+↑↓ scroll · Alt+l tracks
- ┊ 1 use_bpm 120                                               │ 00:00   hello from the drums loop
-   2 live_loop :bass do                                        │ 00:00 ! undefined method 'sampel' for main
-   3   play 60                                                 │
+   1 // bpm 120                                                │ 00:00   hello from the drums loop
+   2 bass: saw 55                                              │ 00:00 ! undefined method 'sampel' for main
+   3   >> lpf 300.0 1.0                                        │
    4                                                           │
-   5   sleep 1                                                 │
-   6 end                                                       │
+   5   >> mul 0.3                                              │
+   6 // the end                                                │
                                                                │
                                                                │
                                                                │

@@ -7,7 +7,7 @@ import (
 
 	mint "github.com/CurtisD4q/min-kit"
 	"github.com/susynth/susynth-glicol/internal/engine"
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
+	"github.com/susynth/susynth-glicol/internal/glicol"
 )
 
 // Tracks: the loops that are playing, each with its level and its steps.
@@ -47,9 +47,9 @@ func (a *App) paintTracks(p *mint.Paint, v engine.View, pl *place) {
 	th := a.th
 	w, h := p.Size()
 	if len(v.Tracks) == 0 {
-		lines := []string{"nothing playing", "put the cursor in a live_loop", "and press ^E"}
+		lines := []string{"nothing playing", "write a chain, such as", "o: sin 440 >> mul 0.1", "and press ^E"}
 		if a.seq != nil && a.seq.Waiting() {
-			lines = []string{"nothing playing", a.vm.Status(), "your code runs when Ruby is ready"}
+			lines = []string{"nothing playing", a.seq.Status(), "your code runs when Glicol is ready"}
 		}
 		row := 1
 		if h < len(lines)+1 {
@@ -62,7 +62,7 @@ func (a *App) paintTracks(p *mint.Paint, v engine.View, pl *place) {
 	}
 	names := map[string]bool{}
 	if a.ed != nil {
-		names = rubyvm.LiveLoopNames(a.ed.Text())
+		names = glicol.HeardSet(a.ed.Text())
 	}
 	size := p.Fit(tracksNarrowW, tracksShortH)
 	slim := size.Narrow()

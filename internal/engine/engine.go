@@ -209,8 +209,10 @@ type Engine struct {
 	journal *journal.Journal // live moves, when set (journal.go)
 
 	// live input (input.go)
-	input   InputFeed
-	inBlock []float32
+	input      InputFeed
+	chains     ChainFeed // Glicol's chains, as sound (chains.go)
+	chainNames []string  // the chains of the last block
+	inBlock    []float32
 
 	// stems (stems.go)
 	plugins   plugin.Host    // third-party instruments, when set (plugins.go)
@@ -305,11 +307,20 @@ func (e *Engine) Playing() bool {
 }
 
 // Play starts the transport: the bar counter begins at the next rendered sample.
-func (e *Engine) Play() {
+func (e *Engine) Play() { e.PlayThen(nil) }
+
+// PlayThen starts the transport and, before another sample is rendered,
+// calls then (when the transport was stopped): what then starts begins on
+// the bar's first sample. then is called with the engine locked and must
+// not call the engine.
+func (e *Engine) PlayThen(then func()) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.playing {
 		return
+	}
+	if then != nil {
+		defer then()
 	}
 	e.playing = true
 	e.hushed = false
@@ -426,6 +437,10 @@ func (e *Engine) number(t *track) {
 func (e *Engine) ThreadStarted(name string, loop bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.threadStarted(name, loop)
+}
+
+func (e *Engine) threadStarted(name string, loop bool) {
 	if old, ok := e.tracks[name]; e.muteNew && (!ok || old.refs == 0) {
 		e.track(name).mute = true
 	}
@@ -441,6 +456,10 @@ func (e *Engine) ThreadStarted(name string, loop bool) {
 func (e *Engine) ThreadEnded(name string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.threadEnded(name)
+}
+
+func (e *Engine) threadEnded(name string) {
 	if t, ok := e.tracks[name]; ok {
 		if t.refs--; t.refs <= 0 {
 			t.refs = 0
@@ -833,6 +852,7 @@ func (e *Engine) renderVoice(i int) {
 }
 
 func (e *Engine) mixVoices(mix []float32, n int) {
+	chainNames, chainBufs := e.takeChains(n)
 	solo := e.anySolo()
 	type gainRamp struct{ from, to float32 }
 	gains := map[int]gainRamp{auditionTrack: {1, 1}}
@@ -966,6 +986,37 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 			if mb != nil {
 				mb[i*2] += out[i*2] * g
 				mb[i*2+1] += out[i*2+1] * g
+			}
+		}
+	}
+	for c, name := range chainNames {
+		out, t := chainBufs[c], e.tracks[name]
+		if t == nil || len(out) < 2*n {
+			continue
+		}
+		gr := gains[t.id]
+		mb := metered[t.id]
+		dry := mix
+		if filtered[t.id] != nil {
+			dry = t.filter.buf
+		}
+		if kb := keyed[t.id]; kb.buf != nil {
+			for i := 0; i < 2*n; i++ {
+				kb.buf[i] += out[i] * chainScale * kb.level
+			}
+		}
+		for i := 0; i < n; i++ {
+			g := gr.to
+			if gr.from != gr.to {
+				g = ramp(gr.from, gr.to, i)
+			}
+			g *= chainScale
+			l, r := out[i*2]*g, out[i*2+1]*g
+			dry[i*2] += l
+			dry[i*2+1] += r
+			if mb != nil {
+				mb[i*2] += l
+				mb[i*2+1] += r
 			}
 		}
 	}

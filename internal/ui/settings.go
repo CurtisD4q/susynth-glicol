@@ -63,7 +63,7 @@ var settingRows = [numSettings]settingRow{
 	setLinkStart:   {"Link start/stop", "start and stop with the other Link programs that share theirs (the first run still waits for the session's bar line)"},
 	setLinkQuantum: {"Link bar length", "beats in the bar you share with the others: your first run, and the link command, wait for a multiple of it (4 unless the others use another)"},
 	setLinkOffset:  {"Link offset", "milliseconds: raise it if you are heard late beside the others, lower it if early (it makes up for delay susynth cannot measure, such as wireless speakers)"},
-	setChangeOn:    {"Changes heard", "next beat or next bar: a changed loop carries on from where it is; next pass: Sonic Pi's way"},
+	setChangeOn:    {"Changes heard", "next bar: Glicol's way, so a new seq is in step with the others; at once: within a few milliseconds"},
 	setInternal:    {"Internal synth", "off = only OSC/MIDI devices make sound (events still flow)"},
 	setOSC:         {"OSC → SuperDirt", "send every note to SuperDirt as /dirt/play bundles over UDP"},
 	setOSCAddr:     {"OSC address", "Enter to edit host:port (SuperDirt default 127.0.0.1:57120)"},
@@ -144,7 +144,7 @@ func (a *App) settingValue(i int) string {
 	case setPluginScan:
 		return "Enter"
 	case setChangeOn:
-		return map[string]string{"beat": "next beat", "bar": "next bar", "pass": "next pass"}[a.changeOn()]
+		return map[string]string{"bar": "next bar", "now": "at once"}[a.changeOn()]
 	case setInternal:
 		return onOff(a.cfg.Internal)
 	case setOSC:
@@ -222,10 +222,11 @@ func (a *App) settingValue(i int) string {
 	return ""
 }
 
-// changeOn is when changes are heard: beat (the default), bar or pass.
+// changeOn is when changes are heard: bar (the default, Glicol's way) or
+// now.
 func (a *App) changeOn() string {
-	if a.cfg.ChangeOn == "" {
-		return "beat"
+	if a.cfg.ChangeOn != "now" {
+		return "bar"
 	}
 	return a.cfg.ChangeOn
 }
@@ -297,14 +298,11 @@ func (a *App) changeSetting(i, d int, enter bool) {
 		}
 		return
 	case setChangeOn:
-		opts := []string{"beat", "bar", "pass"}
-		k := 0
-		for i, o := range opts {
-			if o == a.changeOn() {
-				k = i
-			}
+		if a.changeOn() == "bar" {
+			a.cfg.ChangeOn = "now"
+		} else {
+			a.cfg.ChangeOn = "bar"
 		}
-		a.cfg.ChangeOn = opts[((k+d)%3+3)%3]
 		a.cfg.StartOnBar = a.cfg.ChangeOn == "bar"
 		if a.seq != nil {
 			a.seq.SetChangeOn(a.cfg.ChangeOn)

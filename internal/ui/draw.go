@@ -8,7 +8,7 @@ import (
 	"unicode"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
+	"github.com/susynth/susynth-glicol/internal/glicol"
 )
 
 // gutterDigitsMax is the most digits a line number is shown with.
@@ -69,7 +69,7 @@ func (a *App) drawEditor(f *frame, x, y, w, h int) (int, int) {
 	for _, e := range a.errs {
 		bad[e.Line] = true
 	}
-	bf, bl, bok := rubyvm.BlockRange(a.ed.Text(), a.ed.row+1)
+	bf, bl, bok := glicol.BlockRange(a.ed.Text(), a.ed.row+1)
 	lit := a.litRows()
 	for i := 0; i < textH; i++ {
 		row := a.ed.top + i

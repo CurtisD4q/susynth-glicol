@@ -49,10 +49,24 @@ type VM struct {
 	rt  wazero.Runtime
 	mod api.Module
 
-	alloc, free, update, errPtr, process, setBPM, addSample api.Function
+	alloc, free, update, errPtr, process, setBPM, addSample    api.Function
+	clear, waitBar, generation, chainCount, namesPtr, namesLen api.Function
+	tapsPtr                                                    api.Function
 
-	block int       // frames in one of Glicol's blocks
-	held  []float32 // the part of the last block not yet taken
+	block int // frames in one of Glicol's blocks
+
+	// The last block made, and how much of it has been taken: mix is the
+	// whole sound, taps each heard chain's own, in the order of names.
+	mix   []float32
+	taps  [][]float32
+	names []string
+	pos   int // frames of the block already taken
+	have  bool
+	gen   uint32
+	taken uint32 // how many times new code has been taken in
+
+	out    [][]float32 // Chains' buffers, kept between calls
+	outFor []string
 
 	notNumbers int64
 }
@@ -99,6 +113,9 @@ func New(ctx context.Context, o Options) (*VM, error) {
 	for name, f := range map[string]*api.Function{
 		"gl_alloc": &v.alloc, "gl_free": &v.free, "gl_update": &v.update, "gl_error": &v.errPtr,
 		"gl_process": &v.process, "gl_set_bpm": &v.setBPM, "gl_add_sample": &v.addSample,
+		"gl_clear": &v.clear, "gl_wait_for_bar": &v.waitBar, "gl_generation": &v.generation,
+		"gl_chain_count": &v.chainCount, "gl_chain_names": &v.namesPtr, "gl_chain_names_len": &v.namesLen,
+		"gl_taps": &v.tapsPtr,
 	} {
 		if *f = mod.ExportedFunction(name); *f == nil {
 			rt.Close(ctx)
@@ -204,53 +221,178 @@ func (v *VM) AddSample(name string, data []float32, channels, sampleRate int) er
 	return nil
 }
 
-// next renders one block into v.held.
+// floats reads n 32-bit floats from the engine's memory into dst, playing
+// as silence any that is not a number: Glicol can give those (a note far out
+// of range does it), and they must never reach a mixer or a loudspeaker.
+func (v *VM) floats(dst []float32, ptr uint32) error {
+	raw, ok := v.mod.Memory().Read(ptr, uint32(4*len(dst)))
+	if !ok {
+		return errors.New("glicol engine gave no sound")
+	}
+	for i := range dst {
+		x := math.Float32frombits(uint32(raw[4*i]) | uint32(raw[4*i+1])<<8 | uint32(raw[4*i+2])<<16 | uint32(raw[4*i+3])<<24)
+		if x != x || x > math.MaxFloat32 || x < -math.MaxFloat32 {
+			x = 0
+			v.notNumbers++
+		}
+		dst[i] = x
+	}
+	return nil
+}
+
+// next renders one block: the mix, and each heard chain's own sound.
 func (v *VM) next() error {
 	r, err := v.process.Call(v.ctx)
 	if err != nil {
 		return err
 	}
-	raw, ok := v.mod.Memory().Read(uint32(r[0]), uint32(8*v.block))
-	if !ok {
-		return errors.New("glicol engine gave no sound")
+	if v.mix == nil {
+		v.mix = make([]float32, 2*v.block)
 	}
-	if cap(v.held) < 2*v.block {
-		v.held = make([]float32, 2*v.block)
+	if err := v.floats(v.mix, uint32(r[0])); err != nil {
+		return err
 	}
-	v.held = v.held[:2*v.block]
-	for i := range v.held {
-		x := math.Float32frombits(uint32(raw[4*i]) | uint32(raw[4*i+1])<<8 | uint32(raw[4*i+2])<<16 | uint32(raw[4*i+3])<<24)
-		// Glicol can give a sample that is not a number (a note far out of
-		// range does it). That must never reach a mixer or a loudspeaker.
-		if x != x || x > math.MaxFloat32 || x < -math.MaxFloat32 {
-			x = 0
-			v.notNumbers++
+	g, err := v.generation.Call(v.ctx)
+	if err != nil {
+		return err
+	}
+	if uint32(g[0]) != v.gen || !v.have {
+		if v.have && uint32(g[0])-v.gen < 0x10000 {
+			v.taken++
 		}
-		v.held[i] = x
+		v.gen = uint32(g[0])
+		if err := v.readNames(); err != nil {
+			return err
+		}
+	}
+	if len(v.names) > 0 {
+		p, err := v.tapsPtr.Call(v.ctx)
+		if err != nil {
+			return err
+		}
+		for c := range v.names {
+			if err := v.floats(v.taps[c], uint32(p[0])+uint32(c*8*v.block)); err != nil {
+				return err
+			}
+		}
+	}
+	v.pos, v.have = 0, true
+	return nil
+}
+
+// readNames reads which chains are heard.
+func (v *VM) readNames() error {
+	n, err := v.namesLen.Call(v.ctx)
+	if err != nil {
+		return err
+	}
+	v.names = v.names[:0]
+	if n[0] > 0 {
+		p, err := v.namesPtr.Call(v.ctx)
+		if err != nil {
+			return err
+		}
+		b, ok := v.mod.Memory().Read(uint32(p[0]), uint32(n[0]))
+		if !ok {
+			return errors.New("glicol engine gave no chain names")
+		}
+		v.names = strings.Split(string(b), "\n")
+	}
+	for len(v.taps) < len(v.names) {
+		v.taps = append(v.taps, make([]float32, 2*v.block))
 	}
 	return nil
 }
+
+// Read fills dst with the whole sound, interleaved stereo, as many frames
+// as it holds. Glicol renders whole blocks; what dst does not take is kept
+// for the next call.
+func (v *VM) Read(dst []float32) error {
+	for len(dst) > 0 {
+		if !v.have || v.pos == v.block {
+			if err := v.next(); err != nil {
+				return err
+			}
+		}
+		n := copy(dst, v.mix[2*v.pos:])
+		dst, v.pos = dst[n:], v.pos+n/2
+	}
+	return nil
+}
+
+// Chains renders the next n frames and gives each heard chain's own sound:
+// a name and 2n interleaved samples each. The chains add up to what Read
+// would have given. A chain that begins or ends inside these frames is
+// silent for the rest of them. The slices are written again by the next
+// call.
+func (v *VM) Chains(n int) (names []string, bufs [][]float32, err error) {
+	v.outFor = v.outFor[:0]
+	slot := func(name string) []float32 {
+		for i, o := range v.outFor {
+			if o == name {
+				return v.out[i]
+			}
+		}
+		v.outFor = append(v.outFor, name)
+		k := len(v.outFor) - 1
+		if len(v.out) <= k {
+			v.out = append(v.out, nil)
+		}
+		if cap(v.out[k]) < 2*n {
+			v.out[k] = make([]float32, 2*n)
+		}
+		v.out[k] = v.out[k][:2*n]
+		clear(v.out[k])
+		return v.out[k]
+	}
+	for at := 0; at < n; {
+		if !v.have || v.pos == v.block {
+			if err := v.next(); err != nil {
+				return nil, nil, err
+			}
+		}
+		take := min(n-at, v.block-v.pos)
+		for c, name := range v.names {
+			copy(slot(name)[2*at:2*(at+take)], v.taps[c][2*v.pos:])
+		}
+		at, v.pos = at+take, v.pos+take
+	}
+	return v.outFor, v.out[:len(v.outFor)], nil
+}
+
+// Pending is how many frames of the last block have not been taken yet: a
+// change made now is heard no sooner than that many frames from now.
+func (v *VM) Pending() int {
+	if !v.have {
+		return 0
+	}
+	return v.block - v.pos
+}
+
+// Taken is how many times new code has been taken in and is now what
+// plays. With WaitForBar that is later than Update.
+func (v *VM) Taken() uint32 { return v.taken }
 
 // NotNumbers is how many samples so far Glicol gave that were not numbers
 // (infinite, or NaN) and were played as silence.
 func (v *VM) NotNumbers() int64 { return v.notNumbers }
 
-// Read fills dst with interleaved stereo, as many frames as it holds.
-// Glicol renders whole blocks; what dst does not take is kept for the next
-// call.
-func (v *VM) Read(dst []float32) error {
-	for len(dst) > 0 {
-		if len(v.held) == 0 {
-			if err := v.next(); err != nil {
-				return err
-			}
-		}
-		n := copy(dst, v.held)
-		dst, v.held = dst[n:], v.held[n:]
+// WaitForBar says when new code is taken in while other code plays: at the
+// next bar line of Glicol's clock, so a new seq starts in step with those
+// playing (Glicol's own way), or with the next block.
+func (v *VM) WaitForBar(wait bool) error {
+	var w uint64
+	if wait {
+		w = 1
 	}
-	return nil
+	_, err := v.waitBar.Call(v.ctx, w)
+	return err
 }
 
-// Pending is how many frames of the last block Read has not taken yet: a
-// change made now is heard that many frames from now.
-func (v *VM) Pending() int { return len(v.held) / 2 }
+// Clear forgets the code and starts Glicol's clock again, keeping the
+// tempo and the samples.
+func (v *VM) Clear() error {
+	_, err := v.clear.Call(v.ctx)
+	v.have, v.names = false, v.names[:0]
+	return err
+}

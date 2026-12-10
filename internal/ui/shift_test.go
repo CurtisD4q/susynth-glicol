@@ -46,14 +46,17 @@ func TestErrorMarkersFollowLines(t *testing.T) {
 	}
 }
 
-func TestBlockHighlightsTheWholeLoop(t *testing.T) {
-	e := newEditor("use_bpm 120\nlive_loop :drums do\n  sample :bd_haus\n\n  sleep 0.5\nend\n")
-	s, last, ok := e.Block(4) // the blank line inside the loop
-	if !ok || s != 1 || last != 5 {
+func TestBlockHighlightsTheWholeChain(t *testing.T) {
+	e := newEditor("// bpm 120\ndrums: seq 60 60\n  >> bd 0.3\n\n  >> mul 0.5\n~lfo: sin 2\n")
+	s, last, ok := e.Block(3) // the blank line inside the chain
+	if !ok || s != 1 || last != 4 {
 		t.Fatalf("block = %d–%d ok=%v", s, last, ok)
 	}
-	s, last, ok = e.Block(0)
-	if !ok || s != 0 || last != 0 {
-		t.Fatalf("use_bpm block = %d–%d ok=%v", s, last, ok)
+	s, last, ok = e.Block(5)
+	if !ok || s != 5 || last != 5 {
+		t.Fatalf("~lfo block = %d–%d ok=%v", s, last, ok)
+	}
+	if _, _, ok = e.Block(0); ok {
+		t.Fatal("a comment is in no chain")
 	}
 }

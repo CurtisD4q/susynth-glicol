@@ -93,7 +93,7 @@ func TestTracksPaneAltCToggles(t *testing.T) {
 // stops; Enter puts the editor on the chosen loop.
 func TestTracksPaneChoiceFollowsTrack(t *testing.T) {
 	a := chooseApp(t)
-	a.ed.SetText("live_loop :drums do\n  sleep 1\nend\n\nlive_loop :pad do\n  sleep 1\nend\n")
+	a.ed.SetText("drums: seq 60 60\n  >> bd 0.3\n  >> mul 0.5\n\npad: saw 110\n  >> lpf 400.0 1.0\n  >> mul 0.1\n")
 	press(a, altKey('c'), key{kind: kEnd})
 	v := a.eng.Snapshot()
 	if got := v.Tracks[a.chosen(v)].Name; got != "pad" {

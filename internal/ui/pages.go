@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/glicol"
 	"github.com/susynth/susynth-glicol/internal/paths"
 	"github.com/susynth/susynth-glicol/internal/plugin"
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
 	"github.com/susynth/susynth-glicol/internal/synth"
 )
 
@@ -111,7 +111,7 @@ func (a *App) refreshSets() {
 	a.ps.sets = nil
 	ents, _ := os.ReadDir(paths.SetsDir())
 	for _, e := range ents {
-		name, ok := strings.CutSuffix(e.Name(), ".rb") // as ^S saves them
+		name, ok := strings.CutSuffix(e.Name(), ".glicol") // as ^S saves them
 		if !ok {
 			continue
 		}
@@ -122,7 +122,7 @@ func (a *App) refreshSets() {
 		si := setInfo{name: name, mod: info.ModTime()}
 		if b, err := os.ReadFile(filepath.Join(paths.SetsDir(), e.Name())); err == nil {
 			si.lines = strings.Count(string(b), "\n")
-			si.tracks = len(rubyvm.LiveLoopNames(string(b)))
+			si.tracks = len(glicol.Heard(string(b)))
 		}
 		a.ps.sets = append(a.ps.sets, si)
 	}

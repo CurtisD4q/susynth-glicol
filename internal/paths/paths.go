@@ -69,5 +69,5 @@ func CacheDir() string {
 	if err != nil {
 		base = Expand("~/.cache")
 	}
-	return filepath.Join(base, app, "ruby")
+	return filepath.Join(base, app, "glicol")
 }

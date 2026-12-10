@@ -2,12 +2,10 @@ package live
 
 import (
 	"math"
-	"strconv"
 	"time"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
 	"github.com/susynth/susynth-glicol/internal/link"
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
 )
 
 // Session is a Link session as the sequencer needs it (a *link.Link).
@@ -50,21 +48,10 @@ func (s *Seq) SetLinkOffset(d time.Duration) {
 	s.mu.Unlock()
 }
 
-// StartsIn is how long until the first run begins, while it waits for the
-// Link session's bar line (0 when nothing is waiting).
-func (s *Seq) StartsIn() time.Duration {
-	s.mu.Lock()
-	at, linked, running := s.startAt, s.link != nil, s.running
-	s.mu.Unlock()
-	if !linked || !running || at == 0 {
-		return 0
-	}
-	// what is heard now is what was rendered a moment ago
-	if d := at - s.Eng.Heard(); d > 0.02 {
-		return time.Duration(d * float64(time.Second))
-	}
-	return 0
-}
+// StartsIn is how long until the first run begins. Glicol starts at once,
+// so it is always 0; starting on the Link session's bar line is still to
+// come.
+func (s *Seq) StartsIn() time.Duration { return 0 }
 
 // Linked reports whether a Link session is being followed.
 func (s *Seq) Linked() bool {
@@ -77,29 +64,6 @@ func (s *Seq) session() (Session, float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.link, s.quantum
-}
-
-// linkStart picks when a first run starts while following a session: on the
-// session's next bar line at or after notBefore, which becomes beat 0 of
-// susynth's grid. ok is false when no session is followed, or the engine is
-// not playing to a device.
-func (s *Seq) linkStart(notBefore float64) (at float64, ok bool) {
-	l, q := s.link, s.quantum // s.mu is held by the caller
-	if l == nil {
-		return 0, false
-	}
-	wall, ok := s.Eng.WallAt(notBefore)
-	if !ok {
-		return 0, false
-	}
-	bar := link.NextBoundary(l.BeatAt(wall.Add(s.linkShift)), q)
-	at, ok = s.Eng.SecAt(l.TimeAt(bar).Add(-s.linkShift))
-	if !ok || at < notBefore {
-		return 0, false
-	}
-	s.linkOff, s.startAt = bar, at
-	s.Eng.SetGrid(engine.Grid{At: at, Beat: 0, BPM: l.State().Tempo})
-	return at, true
 }
 
 // follow keeps the engine's grid on the session's. It is called often; it
@@ -142,45 +106,4 @@ func (s *Seq) follow() {
 	if math.Abs(d) > linkTolerance || math.Abs(g.BPM-bpm) > 1e-6 {
 		s.Eng.SetGrid(engine.Grid{At: now, Beat: want, BPM: bpm})
 	}
-}
-
-// sendGrid tells Ruby the engine's grid when it has changed since Ruby was
-// last told (always, when force is set). The caller holds s.vm.
-func (s *Seq) sendGrid(force bool) []rubyvm.Msg {
-	g := s.Eng.Grid()
-	s.mu.Lock()
-	same := g == s.gridSent
-	s.mu.Unlock()
-	if (same && !force) || !s.VM.IsReady() {
-		return nil
-	}
-	ms, err := s.VM.Grid(g.At, g.Beat, g.BPM)
-	if err == nil {
-		// only a grid Ruby has taken counts as told: one sent while it was
-		// starting, or that failed, goes again on the next tick
-		s.mu.Lock()
-		s.gridSent = g
-		s.mu.Unlock()
-	}
-	return ms
-}
-
-// linkTempo is set_link_bpm! from code: the session's tempo when one is
-// followed, susynth's own otherwise, from time t of the code.
-func (s *Seq) linkTempo(m rubyvm.Msg) {
-	bpm, err := strconv.ParseFloat(m.Arg(0), 64)
-	if err != nil || bpm <= 0 {
-		return
-	}
-	t, _ := strconv.ParseFloat(m.Arg(1), 64)
-	if l, _ := s.session(); l != nil {
-		if wall, ok := s.Eng.WallAt(t); ok {
-			s.mu.Lock()
-			wall = wall.Add(s.linkShift)
-			s.mu.Unlock()
-			l.SetTempo(bpm, wall)
-			return
-		}
-	}
-	s.Eng.SetBPMAt(bpm, t)
 }

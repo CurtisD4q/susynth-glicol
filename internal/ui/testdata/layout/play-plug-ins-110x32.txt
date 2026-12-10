@@ -1,10 +1,10 @@
   code  ^E run block · Alt+Enter run all                         plug-ins  has the keys · Esc back
- ┊ 1 use_bpm 120                                               │  in the set
-   2 live_loop :bass do                                        │▸ Dexed  :keys
-   3   play 60                                                 │  sfizz  ready · crashed once · gaps 3 times
+   1 // bpm 120                                                │  in the set
+   2 bass: saw 55                                              │▸ Dexed  :keys
+   3   >> lpf 300.0 1.0                                        │  sfizz  ready · crashed once · gaps 3 times
    4                                                           │  Surge XT  loading…
-   5   sleep 1                                                 │  Vital  couldn't load: :prophet plays inste…
-   6 end                                                       │
+   5   >> mul 0.3                                              │  Vital  couldn't load: :prophet plays inste…
+   6 // the end                                                │
                                                                │
                                                                │
                                                                │

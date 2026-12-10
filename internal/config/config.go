@@ -28,7 +28,7 @@ type Config struct {
 	AutoLoad   bool   `json:"auto_load_last_set"` // reopen the last set on start
 	Hints      bool   `json:"show_key_hints"`     // no longer used: kept so older config files still read
 	StartOnBar bool   `json:"start_on_bar"`       // older files: changes waited for the bar
-	ChangeOn   string `json:"change_on"`          // a change to a playing loop is heard: beat | bar | pass
+	ChangeOn   string `json:"change_on"`          // a change to what plays is heard: bar | now
 	FrameHz    int    `json:"frame_hz"`           // screen redraw rate: 15, 30 or 60
 	// RollSteps moves the piano roll a whole cell at a time, not by eighths.
 	RollSteps bool `json:"roll_steps"`
@@ -61,7 +61,7 @@ type Config struct {
 
 // Default returns first-run settings.
 func Default() Config {
-	return Config{Theme: "default-dark", Sink: "auto", BPM: 120, AutoLoad: true, Hints: true, FrameHz: 60, ChangeOn: "beat",
+	return Config{Theme: "default-dark", Sink: "auto", BPM: 120, AutoLoad: true, Hints: true, FrameHz: 60, ChangeOn: "bar",
 		Internal: true, OSCAddr: "127.0.0.1:57120", OSCInPort: 4560, MidiClock: true}
 }
 
@@ -83,13 +83,8 @@ func Load() (Config, bool) {
 	if c.FrameHz != 15 && c.FrameHz != 30 && c.FrameHz != 60 {
 		c.FrameHz = 60
 	}
-	switch c.ChangeOn {
-	case "beat", "bar", "pass":
-	default:
-		c.ChangeOn = "beat"
-		if c.StartOnBar {
-			c.ChangeOn = "bar"
-		}
+	if c.ChangeOn != "now" {
+		c.ChangeOn = "bar" // Glicol's own way, and the default
 	}
 	return c, false
 }

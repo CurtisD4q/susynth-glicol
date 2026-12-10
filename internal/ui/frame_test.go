@@ -17,8 +17,8 @@ func row(f *frame, y int) string {
 // sequences or control characters.
 func TestFrameTextIsCleaned(t *testing.T) {
 	f := newFrame(40, 2, style{})
-	f.text(0, 0, "set\x1b[2Jname\x07.rb", style{}, 0)
-	if got := row(f, 0); got != "setname.rb" {
+	f.text(0, 0, "set\x1b[2Jname\x07.glicol", style{}, 0)
+	if got := row(f, 0); got != "setname.glicol" {
 		t.Fatalf("%q", got)
 	}
 	f.put(0, 1, '\x1b', style{})

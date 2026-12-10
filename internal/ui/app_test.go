@@ -15,7 +15,7 @@ import (
 func testApp() *App {
 	a := &App{
 		eng:   engine.New(),
-		ed:    newEditor("use_bpm 120\nlive_loop :bass do\n  play 60\n\n  sleep 1\nend\n"),
+		ed:    newEditor("// bpm 120\nbass: saw 55\n  >> lpf 300.0 1.0\n\n  >> mul 0.3\n// the end\n"),
 		th:    themeByName("default"),
 		marks: map[int]bool{},
 		page:  pagePlay,
@@ -96,7 +96,7 @@ func TestDeletedLoopIsMarkedNotInCode(t *testing.T) {
 	if !strings.Contains(got, "not in code") {
 		t.Fatal("drums was removed from the text but is not marked")
 	}
-	// :bass is still in the buffer, so only one track is marked.
+	// bass is still in the buffer, so only one track is marked.
 	if strings.Count(got, "not in code") != 1 {
 		t.Fatalf("marked %d tracks", strings.Count(got, "not in code"))
 	}

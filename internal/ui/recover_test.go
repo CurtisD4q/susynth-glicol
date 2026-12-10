@@ -16,7 +16,7 @@ func TestSnapshotAndRestoreCode(t *testing.T) {
 	}
 	a.dirty = true
 	c, unsaved := a.snapshotCode()
-	if !unsaved || c.Kind != codeKind || c.Title != "the set groove" || !strings.Contains(string(c.Work), "live_loop :bass") {
+	if !unsaved || c.Kind != codeKind || c.Title != "the set groove" || !strings.Contains(string(c.Work), "bass: saw 55") {
 		t.Fatalf("%v %+v", unsaved, c)
 	}
 

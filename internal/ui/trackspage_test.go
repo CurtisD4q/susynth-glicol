@@ -43,7 +43,7 @@ func TestTracksPage(t *testing.T) {
 		t.Errorf("the page's key line: %q", a.hints(pageTracks))
 	}
 	press(a, key{kind: kEnter})
-	if a.page != pagePlay || !strings.Contains(a.ed.Line(a.ed.row), "live_loop :bass") {
+	if a.page != pagePlay || !strings.Contains(a.ed.Line(a.ed.row), "bass: saw") {
 		t.Errorf("Enter: page %d, the cursor on %q", a.page, a.ed.Line(a.ed.row))
 	}
 	// Esc is the page's: back to Play, as from any page

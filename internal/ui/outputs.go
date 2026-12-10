@@ -14,7 +14,6 @@ import (
 	"github.com/susynth/susynth-glicol/internal/osc"
 	"github.com/susynth/susynth-glicol/internal/paths"
 	"github.com/susynth/susynth-glicol/internal/plughost"
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
 )
 
 type engineOutput = engine.Output
@@ -205,26 +204,11 @@ func (a *App) pollLink() {
 	}
 }
 
-// setCaps tells Ruby what this machine can do now.
+// setCaps notes what this machine can do now. Glicol is told none of it:
+// only how late input reaches a recording is kept.
 func (a *App) setCaps() {
-	caps := []string{rubyvm.CapOSC}
-	if a.plugs != nil {
-		caps = append(caps, rubyvm.CapPlugins)
-	}
-	if a.lnk != nil {
-		caps = append(caps, rubyvm.CapLink)
-	}
 	if a.feed != nil {
-		caps = append(caps, rubyvm.CapSoundIn)
-		// how late input reaches a recording, for record_input to line it up
 		a.inLate = a.inputLatency()
-		caps = append(caps, fmt.Sprintf("input_latency=%.4f", a.inLate.Seconds()))
-	}
-	if a.midiIn != nil {
-		caps = append(caps, rubyvm.CapMIDIIn)
-	}
-	if a.vm != nil {
-		a.vm.SetCapabilities(caps)
 	}
 }
 

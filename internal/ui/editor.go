@@ -3,7 +3,7 @@ package ui
 import (
 	"strings"
 
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
+	"github.com/susynth/susynth-glicol/internal/glicol"
 )
 
 // Editor is a small multi-line text editor (runes) with a selection and undo.
@@ -161,10 +161,9 @@ func (e *Editor) Vert(d int) {
 func (e *Editor) Home() { e.col, e.want = 0, 0 }
 func (e *Editor) End()  { e.col = len(e.lines[e.row]); e.want = e.col }
 
-// Block returns the 0-based rows of the statement ^E would run with the cursor
-// on row: a whole do/end or live_loop, blank lines inside it included.
+// Block returns the 0-based rows of the chain the cursor's row is in.
 func (e *Editor) Block(row int) (int, int, bool) {
-	first, last, ok := rubyvm.BlockRange(e.Text(), row+1)
+	first, last, ok := glicol.BlockRange(e.Text(), row+1)
 	if !ok {
 		return 0, 0, false
 	}

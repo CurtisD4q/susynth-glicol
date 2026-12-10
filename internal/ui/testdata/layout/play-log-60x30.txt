@@ -1,10 +1,10 @@
   code  ^E run block                log  Alt+↑↓ scroll
- ┊ 1 use_bpm 120                  │· set loaded
-   2 live_loop :bass do           │! line 12: undefined
-   3   play 60                    │  method `plya' for
+   1 // bpm 120                   │· set loaded
+   2 bass: saw 55                 │! line 12: undefined
+   3   >> lpf 300.0 1.0           │  method `plya' for
    4                              │  main: did you mean
-   5   sleep 1                    │  play?
-   6 end                          │  bar 1
+   5   >> mul 0.3                 │  play?
+   6 // the end                   │  bar 1
                                   │  tick
                                   │  tick
                                   │  tick

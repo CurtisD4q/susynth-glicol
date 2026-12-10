@@ -33,7 +33,6 @@ import (
 	"github.com/susynth/susynth-glicol/internal/midi"
 	"github.com/susynth/susynth-glicol/internal/osc"
 	"github.com/susynth/susynth-glicol/internal/paths"
-	"github.com/susynth/susynth-glicol/internal/rubyvm"
 )
 
 // Options come from the command line.
@@ -46,41 +45,25 @@ type Options struct {
 	NoRecovery bool
 }
 
-const starter = `# susynth: Sonic Pi code, running in real Ruby.
-# ^E runs the block under the cursor, Alt+Enter runs everything.
-# ^G stops all loops. ^Q quits.
-# Alt+m opens the pages. Help is one of them.
+const starter = `// susynth-glicol: Glicol code, running in Glicol's own engine.
+// Alt+Enter runs everything: a change is heard from the next bar.
+// ^G stops. ^Q quits. Alt+m opens the pages.
+// Each chain with a plain name is a track. A chain whose name starts
+// with ~ is not heard by itself: other chains use it.
+// bpm 120
 
-use_bpm 120
+kick: seq 60 60 60 60 >> bd 0.3 >> mul 0.5
 
-live_loop :drums do
-  sample :bd_haus
-  sleep 0.5
-  sample :drum_snare_hard, amp: 0.8
-  sleep 0.5
-end
+hat: seq _60 _60 _60 _~h~h >> hh 0.03 >> mul 0.3
+~h: choose 60
 
-live_loop :hats do
-  sync :drums
-  8.times { sample :drum_cymbal_closed, amp: rrand(0.3, 0.6); sleep 0.125 }
-end
+bass: seq 36 _ _36 _ 39 _ _34 _ >> sawsynth 0.01 0.2
+  >> lpf ~sweep 1.0 >> mul 0.3
+~sweep: sin 0.2 >> mul 300 >> add 600
 
-live_loop :bass do
-  sync :drums
-  use_synth :tb303
-  play (ring :e2, :e2, :g2, :a2).tick, release: 0.2, cutoff: rrand(70, 110)
-  sleep 0.25
-end
-
-# melody: edit the notes and press ^E again while it plays
-live_loop :melody do
-  sync :drums
-  use_synth :pluck
-  with_fx :reverb, mix: 0.4 do
-    play scale(:e4, :minor_pentatonic).choose, amp: 0.6
-  end
-  sleep 0.5
-end
+// lead: edit the notes and press Alt+Enter again while it plays
+lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15
+  >> mul 0.12 >> plate 0.2
 `
 
 type prompt struct {
@@ -114,7 +97,6 @@ type App struct {
 	lineEdits []lineEdit  // edits that moved lines, for lighting up code that plays
 	runEpoch  map[int]int // run id -> len(lineEdits) when it ran
 
-	vm          *rubyvm.VM
 	oscIn       *osc.Server      // OSC in, when on (outputs.go)
 	lnk         *link.Link       // the Link session, when Link is on (outputs.go)
 	lnkPlaying  bool             // the session's transport as last acted on
@@ -205,10 +187,9 @@ func Run(o Options) error {
 	a := newApp(cfg)
 	a.version = o.Version
 	a.smoothRoll = true
-	// Ruby boots in the background; the editor is usable straight away
-	a.vm = rubyvm.Start(paths.CacheDir())
 	a.applyInput()
-	a.seq = live.New(a.vm, a.eng)
+	// Glicol starts in the background; the editor is usable straight away
+	a.seq = live.New(a.eng, paths.CacheDir())
 	a.seq.SetChangeOn(cfg.ChangeOn)
 	sctx, scancel := context.WithCancel(context.Background())
 	a.seqCancel = scancel
@@ -250,15 +231,15 @@ func (a *App) loadInitial(o Options, first bool) {
 	case o.File != "":
 		if b, err := os.ReadFile(paths.Expand(o.File)); err == nil {
 			text = string(b)
-			a.setName = strings.TrimSuffix(filepath.Base(o.File), ".rb")
+			a.setName = strings.TrimSuffix(filepath.Base(o.File), ".glicol")
 			a.setFile = paths.Expand(o.File)
 		} else {
-			a.setName = strings.TrimSuffix(filepath.Base(o.File), ".rb")
+			a.setName = strings.TrimSuffix(filepath.Base(o.File), ".glicol")
 		}
 	case !first && a.cfg.AutoLoad && a.cfg.Set != "":
 		// The name comes from config.json, which anything could have
 		// written: only read a set that is inside the sets folder.
-		if p := filepath.Join(paths.SetsDir(), a.cfg.Set+".rb"); !values.Within(paths.SetsDir(), p) {
+		if p := filepath.Join(paths.SetsDir(), a.cfg.Set+".glicol"); !values.Within(paths.SetsDir(), p) {
 			a.say("not loading "+clean.Line(a.cfg.Set)+": it is outside the sets folder", true)
 		} else if b, err := os.ReadFile(p); err == nil {
 			text, a.setName, a.setFile = string(b), a.cfg.Set, p
@@ -298,7 +279,7 @@ func (a *App) shutdown() {
 	if a.midiIn != nil {
 		a.midiIn.Close()
 	}
-	a.vm.Close()
+	a.seq.Close()
 	a.eng.SetOutputs(nil)
 	for _, o := range a.outs {
 		o.Close()
@@ -406,9 +387,11 @@ func (a *App) cycleAudio() { a.stepAudio(1) }
 
 // ---- keys -------------------------------------------------------------------
 
-var loopRe = regexp.MustCompile(`^\s*live_loop\s+:?"?([A-Za-z_][A-Za-z0-9_]*)`)
+// loopRe finds the line a heard chain begins on: "bass: saw 55". A chain
+// is what a live_loop was in susynth: a track.
+var loopRe = regexp.MustCompile(`^\s*([a-z][a-z0-9_]*)\s*:`)
 
-// trackOnCursor finds the live_loop the cursor is in and its track number.
+// trackOnCursor finds the chain the cursor is in and its track number.
 func (a *App) trackOnCursor() (int, string, bool) {
 	name := a.loopOnCursor()
 	if name == "" {
@@ -808,12 +791,12 @@ func (a *App) eval(all bool) {
 		a.eng.ResetRollSpans()
 	}
 	a.runStarted(a.seq.Run(a.ed.Text(), cursor))
-	if !a.vm.IsReady() {
-		if err := a.vm.Err(); err != nil {
+	if !a.seq.IsReady() {
+		if err := a.seq.Err(); err != nil {
 			return
 		}
 		a.waitToast = true
-		a.say("Ruby is still starting ("+a.vm.Status()+") — your code runs the moment it's ready", false)
+		a.say("Glicol is still starting — your code runs the moment it's ready", false)
 	}
 }
 
@@ -839,7 +822,7 @@ func (a *App) pollSeq() {
 		a.say(m.text, m.isErr)
 	}
 	a.pollLink()
-	if a.waitToast && a.vm.IsReady() && !a.seq.Waiting() {
+	if a.waitToast && a.seq.IsReady() && !a.seq.Waiting() {
 		a.waitToast = false
 	}
 	sawErr := false
@@ -1015,11 +998,11 @@ func (a *App) finishPrompt(kind, name string) {
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,60}$`)
 
 func setPath(name string) (string, error) {
-	name = strings.TrimSuffix(name, ".rb")
+	name = strings.TrimSuffix(name, ".glicol")
 	if !nameRe.MatchString(name) || strings.Contains(name, "..") {
 		return "", errors.New("use letters, digits, - _ . and spaces in set names")
 	}
-	return filepath.Join(paths.SetsDir(), name+".rb"), nil
+	return filepath.Join(paths.SetsDir(), name+".glicol"), nil
 }
 
 func (a *App) saveSet(name string) {
@@ -1034,7 +1017,7 @@ func (a *App) saveSet(name string) {
 		a.say("save failed: "+err.Error(), true)
 		return
 	}
-	a.setName, a.dirty = strings.TrimSuffix(name, ".rb"), false
+	a.setName, a.dirty = strings.TrimSuffix(name, ".glicol"), false
 	a.setFile = p
 	a.savePlugSounds(p)
 	a.say("saved "+p, false)
@@ -1053,7 +1036,7 @@ func (a *App) loadSet(name string) {
 	a.ed.SetText(string(b))
 	a.lineSnap = a.ed.Lines()
 	a.lineEdits, a.runEpoch = nil, nil // lines from the old code no longer apply
-	a.setName, a.dirty = strings.TrimSuffix(name, ".rb"), false
+	a.setName, a.dirty = strings.TrimSuffix(name, ".glicol"), false
 	a.errs, a.marks = nil, map[int]bool{}
 	a.setFile = p
 	a.keepPlugSounds(p)
@@ -1064,7 +1047,7 @@ func (a *App) listSets() string {
 	ents, _ := os.ReadDir(paths.SetsDir())
 	var names []string
 	for _, e := range ents {
-		if n, ok := strings.CutSuffix(e.Name(), ".rb"); ok {
+		if n, ok := strings.CutSuffix(e.Name(), ".glicol"); ok {
 			names = append(names, n)
 		}
 	}

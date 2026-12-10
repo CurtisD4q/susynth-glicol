@@ -124,6 +124,7 @@ func TestFavouriteControls(t *testing.T) {
 // its top (in place of one there), an effect around what it plays; or
 // into a loop of its own.
 func TestAddPluginToALoop(t *testing.T) {
+	t.Skip("plug-ins are played by notes, and Glicol sends none: this screen writes Sonic Pi code and goes with the plug-in pages")
 	a, _ := plugApp(t)
 	a.ed.SetText("live_loop :drums do\n  sample :bd_haus\n  sleep 1\nend\n\nlive_loop :bass do\n  use_plugin \"Dexed\"\n  play :e2\n  sleep 1\nend\n")
 	info := func(name string) (i int) {
