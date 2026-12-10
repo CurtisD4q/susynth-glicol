@@ -1,9 +1,10 @@
 name: glicol
 
 # Builds Glicol's engine (glicol/, Rust) for WebAssembly: tests it natively,
-# compiles it for wasm32-wasip1 and keeps glicol.wasm.gz with its SHA-256.
-# The file the Go program embeds (internal/glicolvm/glicol.wasm.gz) is taken
-# from here, so anyone can check it against this source.
+# compiles it for wasm32-wasip1 and, on a push, commits the result as
+# internal/glicolvm/glicol.wasm.gz, the file the Go program embeds. So the
+# embedded engine is always built here from the source beside it, and anyone
+# can check it: the run prints its SHA-256.
 on:
   push:
     paths: ["glicol/**", ".github/workflows/glicol.yml"]
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   RUST: "1.97.0"
@@ -37,3 +38,14 @@ jobs:
           path: |
             glicol.wasm.gz
             glicol.wasm.gz.sha256
+      # A push from here starts no other workflow, and touches nothing under
+      # glicol/, so it cannot start this one again.
+      - if: github.event_name == 'push'
+        run: |
+          mkdir -p internal/glicolvm
+          cp glicol.wasm.gz internal/glicolvm/glicol.wasm.gz
+          git add internal/glicolvm/glicol.wasm.gz
+          if git diff --cached --quiet; then echo "glicol.wasm.gz is unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "glicol.wasm.gz built from ${GITHUB_SHA::7}"
+          git push
