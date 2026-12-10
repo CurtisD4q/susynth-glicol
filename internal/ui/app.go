@@ -115,7 +115,7 @@ type App struct {
 	plugOver    map[string]plugOverride    // what the person changed of a plug-in's layout
 	setFile     string                     // the file the set was read from or saved to, when there is one
 	feed        *audio.Feed                // live audio input, when on (outputs.go)
-	inLate      time.Duration              // the input delay Ruby was last told
+	inLate      time.Duration              // how late live input reaches a recording
 	inLateAt    time.Time
 	midiIn      io.Closer         // MIDI input, when on (outputs.go)
 	midiPorts   func() []string   // the devices it is listening to
@@ -652,7 +652,7 @@ func (a *App) altKey(k key) {
 	case k.r == '-' || k.r == '=' || k.r == '+' || k.r == '_':
 		id, name, ok := a.trackOnCursor()
 		if name == "" {
-			a.say("put the cursor inside a live_loop to change its level", true)
+			a.say("put the cursor in a chain to change its level", true)
 			return
 		}
 		if !ok {
@@ -777,7 +777,8 @@ func (e codeErr) String() string {
 	return fmt.Sprintf("line %d: %s", e.Line+1, e.Text)
 }
 
-// eval sends code to Ruby: the block around the cursor, or everything.
+// eval gives the code to Glicol: all of it, which changes only the chains
+// that differ.
 func (a *App) eval(all bool) {
 	cursor := a.ed.row + 1
 	if all {
@@ -813,7 +814,7 @@ func (a *App) later(text string, isErr bool) {
 	}
 }
 
-// pollSeq shows what Ruby reported since the last frame.
+// pollSeq shows what Glicol reported since the last frame.
 func (a *App) pollSeq() {
 	a.pollMidi()
 	a.pollInput()

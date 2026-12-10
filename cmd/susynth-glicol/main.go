@@ -101,7 +101,6 @@ func main() {
 			}
 			loadSamples()
 			banks := synth.Banks()
-			fmt.Printf("built in: %d Sonic Pi samples (sample :loop_amen …)\n", len(synth.BuiltinSamples()))
 			fmt.Printf("samples folder: %s\n", paths.SamplesDir())
 			if len(banks) == 0 {
 				fmt.Println("no banks found (make a sub-folder per bank and put .wav files in it)")

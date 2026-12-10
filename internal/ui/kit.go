@@ -279,7 +279,7 @@ func mintMoves(k key) bool {
 	return false
 }
 
-// poll runs before each frame: what Ruby said, a failed audio output, and
+// poll runs before each frame: what Glicol said, a failed audio output, and
 // the viewer windows.
 func (a *App) poll(*mint.Screen) bool {
 	select {

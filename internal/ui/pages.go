@@ -3,6 +3,7 @@ package ui
 import (
 	txt "github.com/CurtisD4q/min-base/text"
 	mint "github.com/CurtisD4q/min-kit"
+	"slices"
 
 	"fmt"
 	"os"
@@ -389,7 +390,9 @@ func (a *App) pageKey(k key) {
 	case pageSounds:
 		a.soundsKey(k)
 	case pageSettings:
-		a.ps.sel = moveSel(a.ps.sel, len(settingRows), k)
+		shown := shownSettings()
+		at := slices.Index(shown, a.ps.sel)
+		a.ps.sel = shown[moveSel(max(at, 0), len(shown), k)]
 		switch k.kind {
 		case kLeft:
 			a.changeSetting(a.ps.sel, -1, false)

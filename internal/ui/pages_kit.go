@@ -122,7 +122,7 @@ func (a *App) listScreen(s *mint.Screen, p page) {
 	case pageSettings:
 		s.TopInfo = a.pageInfo // on the page's band: the bottom band keeps the set
 		var rows []mint.Row
-		for i := range settingRows {
+		for _, i := range shownSettings() {
 			rows = append(rows, mint.Picker(mint.PickerOpts{
 				ID:    "set:" + strconv.Itoa(i),
 				Label: settingRows[i].label,

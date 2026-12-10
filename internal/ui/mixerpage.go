@@ -49,7 +49,7 @@ var mixerRows = [numMixer]settingRow{
 	mixMono:    {"Mono", "mix left and right into the same signal (force_mono:)"},
 	mixSwap:    {"Swap channels", "left becomes right and right becomes left (invert_stereo:)"},
 	mixLimiter: {"Limiter", "on keeps the mix from clipping; off hard-clips (limiter_bypass:)"},
-	mixReset:   {"Reset", "Enter returns every control to Sonic Pi's start-up setting (reset_mixer!)"},
+	mixReset:   {"Reset", "Enter returns every control to its start-up setting"},
 }
 
 func (a *App) mixerValue(i int) string {

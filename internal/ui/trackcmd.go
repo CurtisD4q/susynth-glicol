@@ -98,7 +98,7 @@ func (a *App) finishTrack(mode string, id int) {
 func (a *App) stopCursor() {
 	id, name, ok := a.trackOnCursor()
 	if name == "" {
-		a.say("type a track number, or put the cursor in a live_loop", true)
+		a.say("type a track number, or put the cursor in a chain", true)
 		return
 	}
 	if !ok {

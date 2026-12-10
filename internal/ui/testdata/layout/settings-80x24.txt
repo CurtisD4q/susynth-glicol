@@ -4,19 +4,19 @@
     Output delay                                                 ‹ no output ›█
     Low-latency buffer                                     ‹ 40 ms (default) ›█
     Real-time priority                                     ‹ not playing yet ›█
-    Audio input                                                        ‹ off ›█
     Tempo (BPM)                                                         ‹ 60 ›█
     Link                                                               ‹ off ›█
     Link start/stop                                                    ‹ off ›█
     Link bar length                                                ‹ 4 beats ›█
     Link offset                                                      ‹ +0 ms ›█
     Changes heard                                                 ‹ next bar ›█
-    Internal synth                                                     ‹ off ›│
-    OSC → SuperDirt                                                    ‹ off ›│
-    OSC address                                                          ‹ — ›│
-    OSC in                                                             ‹ off ›│
-    MIDI output                                                        ‹ off ›│
-    MIDI clock                                                         ‹ off ›│
+    MIDI output                                                        ‹ off ›█
+    MIDI clock                                                         ‹ off ›█
+    MIDI input                                                         ‹ off ›█
+    MIDI learn                                              ‹ nothing learnt ›█
+    Reopen last set                                                    ‹ off ›█
+    Screen refresh                                                    ‹ 0 Hz ›█
+    Play page                                              ‹ code and a tool ›│
 
   default-dark, large (projector), contrast (washed-out projectors), or a
   shared theme: nord, gruvbox, catppuccin, tokyo-night…

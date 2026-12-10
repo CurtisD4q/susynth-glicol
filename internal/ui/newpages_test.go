@@ -36,7 +36,7 @@ func TestLinkShowsOnTheTransportAndInSettings(t *testing.T) {
 	}
 	a.gotoPage(pageSettings)
 	text = strings.Join(a.drawText(110, 40), "\n")
-	for _, want := range []string{"Link bar length", "4 beats", "Link offset", "+0 ms", "Look for plug-ins", "on · 0 peers · 128.0 bpm"} {
+	for _, want := range []string{"Link bar length", "4 beats", "Link offset", "+0 ms", "MIDI clock", "on · 0 peers · 128.0 bpm"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Settings should show %q\n%s", want, text)
 		}
