@@ -32,6 +32,8 @@ const usage = `susynth — live-code music in your terminal, in Sonic Pi's langu
 usage:
   susynth [flags] [set.rb]         open the live editor
   susynth render [flags] set.rb    render a set to a WAV file, no sound device needed
+  susynth-glicol render [flags] set.glicol
+                                   render Glicol code to a WAV file, straight from Glicol's engine
   susynth check set.rb             report syntax and runtime errors
   susynth soak [flags] set.rb      play a set live for a while and report how safely:
                                    render time against the time it had, dropouts, late notes
@@ -87,6 +89,8 @@ flags (render, midi):
   -seconds N   how long to render or export (default 30)
   -stems       render: also write one WAV per live_loop or thread
                (set-name.TRACK.wav), lined up with the full mix
+  -bpm N       render a .glicol file: its tempo (default 120)
+  -seed N      render a .glicol file: the seed for noise and choose (default 42)
 
 flags (events):
   -o FILE      output file (default: standard output)
@@ -318,12 +322,17 @@ func render(args []string) int {
 	out := fs.String("o", "", "output wav")
 	secs := fs.Float64("seconds", 30, "seconds to render")
 	stems := fs.Bool("stems", false, "also write one WAV per track")
+	bpm := fs.Float64("bpm", 120, "tempo for a .glicol file")
+	seed := fs.Uint("seed", 42, "random seed for a .glicol file")
 	fs.Parse(args)
-	if fs.NArg() != 1 || *secs <= 0 || *secs > 3600 {
+	if fs.NArg() != 1 || *secs <= 0 || *secs > 3600 || *bpm < 20 || *bpm > 999 {
 		fmt.Fprint(os.Stderr, usage)
 		return 2
 	}
 	in := fs.Arg(0)
+	if filepath.Ext(in) == ".glicol" {
+		return renderGlicol(in, *out, *secs, *bpm, *seed)
+	}
 	code, ok := readSet(in)
 	if !ok {
 		return 1

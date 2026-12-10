@@ -1,0 +1,37 @@
+// "Glass Circuit" - original track, Glicol version
+// Port of glass_circuit_strudel.js: same chords, arpeggios, rhythms and mix.
+// Paste into https://glicol.org and press Ctrl+Enter (Cmd+Enter on Mac).
+// Tempo: Glicol's clock defaults to 120 BPM, so "speed 0.29167" makes one
+// sequence cycle last 4 bars at 140 BPM. Each number is a MIDI note; "_" is a rest.
+
+// --- Zappy lead arpeggios (16ths), with echo and stereo sweep ---
+~arp: speed 0.29167 >> seq 66 73 76 69 73 76 69 66 69 76 73 66 69 73 76 73 76 73 68 71 68 71 73 76 71 76 73 68 73 76 71 68 66 73 74 69 73 74 69 66 69 74 73 66 69 73 74 73 78 75 68 71 68 71 75 78 71 78 75 68 75 78 71 68
+>> squsynth 0.001 0.1 >> lpf 4500.0 1.0 >> mul 0.09
+~echo1: ~arp >> delayms 375 >> mul 0.2
+~echo2: ~arp >> delayms 750 >> mul 0.06
+~pansweep: sin 2.333 >> mul 0.4
+lead: mix ~arp ~echo1 ~echo2 >> pan ~pansweep >> plate 0.25
+
+// --- Soft chord stabs (one line per chord note) ---
+~st0: speed 0.29167 >> seq 54 _ _ _ _ _ 54 _ _ _ _ _ _ _ _ _ 56 _ _ _ _ _ 56 _ _ _ _ _ _ _ _ _ 54 _ _ _ _ _ 54 _ _ _ _ _ _ _ _ _ 56 _ _ _ _ _ 56 _ _ _ _ _ _ _ _ _
+>> squsynth 0.002 0.25 >> lpf 3000.0 1.0 >> mul 0.06
+~st1: speed 0.29167 >> seq 57 _ _ _ _ _ 57 _ _ _ _ _ _ _ _ _ 59 _ _ _ _ _ 59 _ _ _ _ _ _ _ _ _ 57 _ _ _ _ _ 57 _ _ _ _ _ _ _ _ _ 59 _ _ _ _ _ 59 _ _ _ _ _ _ _ _ _
+>> squsynth 0.002 0.25 >> lpf 3000.0 1.0 >> mul 0.06
+~st2: speed 0.29167 >> seq 61 _ _ _ _ _ 61 _ _ _ _ _ _ _ _ _ 61 _ _ _ _ _ 61 _ _ _ _ _ _ _ _ _ 61 _ _ _ _ _ 61 _ _ _ _ _ _ _ _ _ 63 _ _ _ _ _ 63 _ _ _ _ _ _ _ _ _
+>> squsynth 0.002 0.25 >> lpf 3000.0 1.0 >> mul 0.06
+~st3: speed 0.29167 >> seq 64 _ _ _ _ _ 64 _ _ _ _ _ _ _ _ _ 64 _ _ _ _ _ 64 _ _ _ _ _ _ _ _ _ 62 _ _ _ _ _ 62 _ _ _ _ _ _ _ _ _ 66 _ _ _ _ _ 66 _ _ _ _ _ _ _ _ _
+>> squsynth 0.002 0.25 >> lpf 3000.0 1.0 >> mul 0.06
+stabs: mix ~st0 ~st1 ~st2 ~st3 >> plate 0.3
+
+// --- 808-style bass: triangle filtered down to a near-sine ---
+bass: speed 0.29167 >> seq 26 _ _ 26 _ _ _ _ _ _ 26 _ _ _ 26 _ 25 _ _ 25 _ _ _ _ _ _ 25 _ _ _ 25 _ 23 _ _ 23 _ _ _ _ _ _ 23 _ _ _ 23 _ 20 _ _ 20 _ _ _ _ _ _ 20 _ _ _ 20 _
+>> trisynth 0.005 0.5 >> lpf 150.0 1.0 >> mul 2.0
+
+// --- Kick + half-time snare (Glicol's built-in synth drums) ---
+kick: speed 0.29167 >> seq 60 _ _ 60 _ _ _ _ _ _ _ _ _ _ 60 _ 60 _ _ 60 _ _ _ _ _ _ _ _ _ _ 60 _ 60 _ _ 60 _ _ _ _ _ _ _ _ _ _ 60 _ 60 _ _ 60 _ _ _ _ _ _ _ _ _ _ 60 _ >> bd 0.3 >> mul 0.32
+snare: speed 0.29167 >> seq _ _ _ _ _ _ _ _ 60 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 60 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 60 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 60 _ _ _ _ _ _ _ >> sn 0.15 >> mul 0.28
+
+// --- Trap hi-hats with triplet / 32nd rolls, smooth level drift ---
+~h: choose 60
+~hatlevel: sin 0.3 >> mul 0.08 >> add 0.3
+hats: speed 0.29167 >> seq 60 60 60 60 60 60 60 ~h~h~h 60 60 60 60 60 60 ~h~h ~h~h~h~h 60 60 60 60 60 60 60 ~h~h~h 60 60 60 60 60 60 ~h~h ~h~h~h~h >> hh 0.03 >> mul ~hatlevel

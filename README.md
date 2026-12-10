@@ -5,14 +5,20 @@ A terminal instrument for live-coding music in **[Glicol](https://glicol.org)**.
 Glicol's own engine put in: Glicol, written in Rust, compiled to WebAssembly and run by
 [wazero](https://github.com/tetratelabs/wazero) inside one standalone Go binary.
 
-**Status: scaffold.** This tree is susynth's code under a new name. It builds and its
-tests pass, but it still runs Sonic Pi's language through Ruby. Nothing here plays Glicol
-yet.
+**Status: Glicol renders to a file; it does not play live yet.** `susynth-glicol render
+song.glicol` writes Glicol's own sound to a WAV file, with no sound device needed. The live
+editor is still susynth's and still runs Sonic Pi's language through Ruby; that is the next
+step.
+
+```sh
+make build
+./susynth-glicol render -seconds 8 examples/first.glicol
+```
 
 ## Plan
 
-1. **Scaffold** (this step): susynth's code, renamed, building and tested.
-2. **Glicol in WebAssembly, offline**: a small Rust shim around Glicol's engine, embedded
+1. **Scaffold** (done): susynth's code, renamed, building and tested.
+2. **Glicol in WebAssembly, offline** (done): a small Rust shim around Glicol's engine, embedded
    as `glicol.wasm.gz`; `susynth-glicol render song.glicol -o out.wav`.
 3. **Live playback**: each Glicol chain is a track in the mixer; changes land on a beat.
    Ruby (`internal/rubyvm`, `runtime.rb`) is removed.
@@ -26,6 +32,11 @@ yet.
 make build    # needs Go 1.25; the libraries are vendored
 make test
 ```
+
+Glicol's engine is the Rust crate in `glicol/`, around Glicol 0.13.5. The `glicol` workflow
+tests it, builds it for WebAssembly and commits the result as
+`internal/glicolvm/glicol.wasm.gz`, which the Go program embeds: building the program needs
+no Rust.
 
 ## Built with pmin
 
