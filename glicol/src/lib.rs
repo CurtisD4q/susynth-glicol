@@ -29,6 +29,10 @@ struct Host {
     taps: Vec<f32>,
     changed: bool,
     generation: u32,
+    sr: u32,
+    bpm: f32,
+    seed: u32,
+    clock: usize,
 }
 
 impl Host {
@@ -43,6 +47,10 @@ impl Host {
             taps: Vec::new(),
             changed: false,
             generation: 0,
+            sr: 44100,
+            bpm: 120.0,
+            seed: 42,
+            clock: 0,
         };
         // The host decides when a change lands; Glicol's own wait for the
         // next bar is turned off.
@@ -120,12 +128,42 @@ pub unsafe extern "C" fn gl_free(ptr: *mut u8, len: usize) {
 pub extern "C" fn gl_init(sample_rate: u32, bpm: f32, seed: u32) {
     with(|h| {
         *h = Host::new();
+        (h.sr, h.bpm, h.seed) = (sample_rate, bpm, seed);
         for e in [&mut h.main, &mut h.scratch] {
             e.set_sr(sample_rate as usize);
             e.set_bpm(bpm);
             e.set_seed(seed as usize);
         }
     })
+}
+
+/// Forgets the code and starts the clock again from nothing, keeping the
+/// sample rate, the tempo, the seed and every sample added.
+#[no_mangle]
+pub extern "C" fn gl_clear() {
+    with(|h| {
+        let samples = h.main.samples_dict.clone();
+        let (sr, bpm, seed, wait) = (h.sr, h.bpm, h.seed, h.main.livecoding);
+        *h = Host::new();
+        (h.sr, h.bpm, h.seed) = (sr, bpm, seed);
+        for e in [&mut h.main, &mut h.scratch] {
+            e.set_sr(sr as usize);
+            e.set_bpm(bpm);
+            e.set_seed(seed as usize);
+            e.samples_dict.clone_from(&samples);
+        }
+        h.main.livecoding = wait;
+        // The chains are gone: the host must read their names again.
+        h.generation = h.generation.wrapping_add(0x10000);
+    })
+}
+
+/// Says when new code is taken in while other code plays: at the next bar
+/// line of Glicol's own clock (1, Glicol's way: a new `seq` then starts in
+/// step with those already playing), or with the next block (0).
+#[no_mangle]
+pub extern "C" fn gl_wait_for_bar(wait: u32) {
+    with(|h| h.main.livecoding = wait != 0)
 }
 
 /// Frames in one block from `gl_process`.
@@ -138,6 +176,7 @@ pub extern "C" fn gl_block() -> u32 {
 #[no_mangle]
 pub extern "C" fn gl_set_bpm(bpm: f32) {
     with(|h| {
+        h.bpm = bpm;
         h.main.set_bpm(bpm);
         h.scratch.set_bpm(bpm);
     })
@@ -188,14 +227,21 @@ pub extern "C" fn gl_error() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn gl_process() -> *const f32 {
     with(|h| {
+        // Glicol takes new code in with this block, or, when it waits for
+        // the bar, with the block that reaches the next bar line of its
+        // clock. This is its own test, kept in step here because Glicol does
+        // not say when it has taken a change.
+        let bar = ((240.0 / h.bpm * h.sr as f32) as usize).max(1);
+        let takes = h.changed && (!h.main.livecoding || (h.clock + BLOCK) % bar <= BLOCK);
+        h.clock += BLOCK;
         let (bufs, _) = h.main.next_block(vec![]);
         let (l, r) = (&bufs[0], &bufs[1]);
         for i in 0..BLOCK {
             h.out[2 * i] = l[i];
             h.out[2 * i + 1] = r[i];
         }
-        if h.changed {
-            // The change was taken in by this block: the chains may differ.
+        if takes {
+            // The chains may differ.
             h.changed = false;
             h.chains = h
                 .main
@@ -449,5 +495,46 @@ mod tests {
         gl_process();
         assert_ne!(gl_generation(), before);
         assert_eq!(gl_chain_count(), 1);
+    }
+
+    #[test]
+    fn a_change_can_wait_for_the_bar() {
+        gl_init(48000, 120.0, 42);
+        gl_wait_for_bar(1);
+        update("a: sin 220 >> mul 0.1").unwrap();
+        gl_process(); // the first code is taken at once
+        assert_eq!(gl_chain_count(), 1);
+        let first = gl_generation();
+        update("a: sin 220 >> mul 0.1\nb: sin 330 >> mul 0.1").unwrap();
+        // One bar is 96000 frames: 750 blocks. The second chain is heard
+        // from the block that reaches the bar line, and not before.
+        let mut landed = None;
+        for block in 1..800 {
+            gl_process();
+            let two = gl_chain_count() == 2;
+            if two && landed.is_none() {
+                landed = Some(block);
+                assert_ne!(gl_generation(), first);
+                let taps = unsafe { std::slice::from_raw_parts(gl_taps(), 2 * BLOCK * 2) };
+                assert!(peak(&taps[BLOCK * 2..]) > 0.0, "the new chain is silent");
+            }
+        }
+        assert_eq!(landed, Some(749));
+    }
+
+    #[test]
+    fn clearing_keeps_the_samples() {
+        gl_init(48000, 120.0, 42);
+        let click = [0.5f32; 64];
+        let name = "click";
+        unsafe { gl_add_sample(name.as_ptr(), name.len(), click.as_ptr(), 64, 1, 48000) };
+        update("o: seq 60 >> sp \\click").unwrap();
+        render(2);
+        let before = gl_generation();
+        gl_clear();
+        assert_ne!(gl_generation(), before);
+        assert_eq!(peak(&render(2)), 0.0);
+        update("o: seq 60 >> sp \\click").unwrap();
+        assert!(peak(&render(2)) > 0.1);
     }
 }
