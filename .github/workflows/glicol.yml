@@ -1,0 +1,39 @@
+name: glicol
+
+# Builds Glicol's engine (glicol/, Rust) for WebAssembly: tests it natively,
+# compiles it for wasm32-wasip1 and keeps glicol.wasm.gz with its SHA-256.
+# The file the Go program embeds (internal/glicolvm/glicol.wasm.gz) is taken
+# from here, so anyone can check it against this source.
+on:
+  push:
+    paths: ["glicol/**", ".github/workflows/glicol.yml"]
+  pull_request:
+    paths: ["glicol/**", ".github/workflows/glicol.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST: "1.97.0"
+
+jobs:
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST" --profile minimal --target wasm32-wasip1 && rustup default "$RUST"
+      - run: cargo test --locked -- --test-threads=1
+        working-directory: glicol
+      - run: cargo build --locked --release --target wasm32-wasip1
+        working-directory: glicol
+      - run: |
+          gzip -9n < glicol/target/wasm32-wasip1/release/glicol_host.wasm > glicol.wasm.gz
+          sha256sum glicol.wasm.gz | tee glicol.wasm.gz.sha256
+          ls -l glicol/target/wasm32-wasip1/release/glicol_host.wasm glicol.wasm.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glicol-wasm
+          path: |
+            glicol.wasm.gz
+            glicol.wasm.gz.sha256
