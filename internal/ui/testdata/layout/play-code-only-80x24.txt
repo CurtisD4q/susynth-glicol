@@ -1,4 +1,4 @@
-  code  ^E run block · Alt+Enter run all
+  code  Alt+Enter run · ^G stop · a change lands on the bar
    1 // bpm 120
    2 bass: saw 55
    3   >> lpf 300.0 1.0

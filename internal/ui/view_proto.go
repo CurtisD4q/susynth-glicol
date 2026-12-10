@@ -26,7 +26,6 @@ import (
 // takes, in the order they are offered.
 var viewPages = []viewPage{
 	{"tracks", "Tracks"},
-	{"roll", "Piano roll"},
 	{"mixer", "Mixer"},
 	{"log", "Log"},
 }

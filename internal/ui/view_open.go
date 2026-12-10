@@ -176,7 +176,7 @@ func (a *App) viewTerm(cmd []string, title string) (openTerm, bool) {
 }
 
 // chooseView is Alt+v: the next key, a number, is the page to open in a
-// window of its own (1 Tracks, 2 the piano roll, 3 the Mixer, 4 the log).
+// window of its own (1 Tracks, 2 the Mixer, 3 the log).
 func (a *App) chooseView() {
 	a.awaiting, a.awaitBuf = "view", ""
 	a.say("new window: "+viewChoices()+" · Esc cancels", false)

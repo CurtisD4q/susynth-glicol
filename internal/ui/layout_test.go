@@ -136,7 +136,7 @@ func TestLayout(t *testing.T) {
 	for _, c := range []struct {
 		tool string
 		side sidePane
-	}{{"tracks", sideTracks}, {"roll", sideRoll}, {"mixer", sideMixer}, {"log", sideLog}} {
+	}{{"tracks", sideTracks}, {"mixer", sideMixer}, {"log", sideLog}} {
 		for _, sz := range [][2]int{{48, 12}, {60, 30}, {100, 14}} {
 			name := "play-" + c.tool + "-" + itoa(sz[0]) + "x" + itoa(sz[1])
 			t.Run(name, func(t *testing.T) {
@@ -151,47 +151,24 @@ func TestLayout(t *testing.T) {
 		a.cfg.CodeOnly = true
 		checkLayout(t, "play-code-only-80x24", a, 80, 24)
 	})
-	for _, sz := range layoutSizes {
-		name := "plug-ins-busy-" + itoa(sz[0]) + "x" + itoa(sz[1])
-		t.Run(name, func(t *testing.T) {
-			a, _ := plugApp(t)
-			checkLayout(t, name, a, sz[0], sz[1])
-		})
-	}
-	t.Run("plug-ins-controls-110x32", func(t *testing.T) {
-		a, _ := plugApp(t)
-		a.openPlug(nil, "Dexed")
-		checkLayout(t, "plug-ins-controls-110x32", a, 110, 32)
-	})
 	t.Run("play-log-110x32", func(t *testing.T) {
 		a := layoutApp(t, "default", pagePlay)
 		a.side = sideLog
-		a.log = append(a.log, logLine{Kind: "puts", Text: "hello from the drums loop"}, logLine{Kind: "err", Text: "undefined method 'sampel' for main", Line: 3})
+		a.log = append(a.log, logLine{Kind: "info", Text: "ran lines 1–6"}, logLine{Kind: "err", Text: "Glicol expected a node (such as sin, seq or mul), and found “lfp”. There is no node called lfp; did you mean lpf?", Line: 3})
 		checkLayout(t, "play-log-110x32", a, 110, 32)
-	})
-	t.Run("play-roll-110x32", func(t *testing.T) {
-		a := layoutApp(t, "default", pagePlay)
-		a.side = sideRoll
-		checkLayout(t, "play-roll-110x32", a, 110, 32)
 	})
 	// The Mixer, Sounds and Plug-ins in the pane beside the code (Alt+r),
 	// with the keys (Alt+c).
 	t.Run("play-mixer-110x32", func(t *testing.T) {
 		a := layoutApp(t, "default", pagePlay)
 		busyDesk(a)
-		press(a, altKey('r'), rk('3'), altKey('c'), key{kind: kDown})
+		press(a, altKey('r'), rk('2'), altKey('c'), key{kind: kDown})
 		checkLayout(t, "play-mixer-110x32", a, 110, 32)
 	})
 	t.Run("play-sounds-110x32", func(t *testing.T) {
 		a := layoutApp(t, "default", pagePlay)
-		press(a, altKey('r'), rk('5'), altKey('c'), key{kind: kDown})
+		press(a, altKey('r'), rk('4'), altKey('c'), key{kind: kDown})
 		checkLayout(t, "play-sounds-110x32", a, 110, 32)
-	})
-	t.Run("play-plug-ins-110x32", func(t *testing.T) {
-		a, _ := plugApp(t)
-		a.gotoPage(pagePlay)
-		press(a, altKey('r'), rk('6'), altKey('c'))
-		checkLayout(t, "play-plug-ins-110x32", a, 110, 32)
 	})
 	// A question on the Play page is the line under the code. (Off it, a
 	// question is Mint's pop-up.)

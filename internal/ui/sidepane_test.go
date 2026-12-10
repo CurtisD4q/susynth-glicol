@@ -33,19 +33,18 @@ func TestAltRChoosesThePanesTool(t *testing.T) {
 		keys []key
 		want sidePane
 	}{
-		{[]key{altKey('r'), rk('3')}, sideMixer},
+		{[]key{altKey('r'), rk('2')}, sideMixer},
 		{[]key{altKey('r'), rk('+')}, sideLog},
 		{[]key{altKey('r'), altKey('-')}, sideMixer},
-		{[]key{altKey('r'), altKey('5')}, sideSounds},
-		{[]key{altKey('r'), rk('6')}, sidePlugins},
-		{[]key{altKey('r'), rk('=')}, sidePlugins}, // after the last tool: the code alone
-		{[]key{altKey('r'), rk('=')}, sideTracks},  // and round the end
-		{[]key{altKey('r'), rk('-')}, sideTracks},  // back to the code alone
-		{[]key{altKey('r'), rk('-')}, sidePlugins},
-		{[]key{altKey('r'), rk('9')}, sidePlugins},
-		{[]key{altKey('r'), rk('x')}, sidePlugins},
-		{[]key{altKey('r'), escKey}, sidePlugins},
-		{[]key{altKey('r'), rk('2')}, sideRoll},
+		{[]key{altKey('r'), altKey('4')}, sideSounds},
+		{[]key{altKey('r'), rk('=')}, sideSounds}, // after the last tool: the code alone
+		{[]key{altKey('r'), rk('=')}, sideTracks}, // and round the end
+		{[]key{altKey('r'), rk('-')}, sideTracks}, // back to the code alone
+		{[]key{altKey('r'), rk('-')}, sideSounds},
+		{[]key{altKey('r'), rk('9')}, sideSounds},
+		{[]key{altKey('r'), rk('x')}, sideSounds},
+		{[]key{altKey('r'), escKey}, sideSounds},
+		{[]key{altKey('r'), rk('3')}, sideLog},
 		{[]key{altKey('r'), rk('1')}, sideTracks},
 	} {
 		press(a, c.keys...)
@@ -63,7 +62,7 @@ func TestAltRChoosesThePanesTool(t *testing.T) {
 func TestMixerInThePane(t *testing.T) {
 	a := chooseApp(t)
 	text := a.ed.Text()
-	press(a, altKey('r'), rk('3'))
+	press(a, altKey('r'), rk('2'))
 	if txt := sideText(a, 44, 24); !strings.Contains(txt, "drums") || !strings.Contains(txt, "bass") {
 		t.Fatalf("the Mixer's strips in the pane:\n%s", txt)
 	}
@@ -93,7 +92,7 @@ func TestMixerInThePane(t *testing.T) {
 // Sounds in the pane: ↑↓ move, ←→ fold, i inserts the example.
 func TestSoundsInThePane(t *testing.T) {
 	a := chooseApp(t)
-	press(a, altKey('r'), rk('5'), altKey('c'))
+	press(a, altKey('r'), rk('4'), altKey('c'))
 	if txt := sideText(a, 44, 24); !strings.Contains(txt, "▾ ") {
 		t.Fatalf("Sounds' groups in the pane:\n%s", txt)
 	}
@@ -119,6 +118,7 @@ func (a *App) withSideRows() (rows []soundRow) {
 // Plug-ins in the pane: the set's plug-ins; Enter opens one's controls,
 // + changes one, ← goes back to the list.
 func TestPlugInsInThePane(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a, _ := plugApp(t)
 	a.gotoPage(pagePlay)
 	press(a, altKey('r'), rk('6'), altKey('c'))
@@ -162,7 +162,7 @@ func TestLayoutIsOnTheHelpPage(t *testing.T) {
 			t.Error("Layout is still a page")
 		}
 	}
-	if len(pageIcons) != int(numPages) {
+	if len(pageIcons) != int(allPages) {
 		t.Error("every page has an icon")
 	}
 	a.showSide(sideSounds)
@@ -181,7 +181,7 @@ func TestLayoutIsOnTheHelpPage(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && len(b) == 0; time.Sleep(20 * time.Millisecond) {
 		b, _ = os.ReadFile(dir + "/ran")
 	}
-	if !strings.Contains(string(b), "view\nroll\n") {
-		t.Errorf("the piano roll's window was not opened: %q", b)
+	if !strings.Contains(string(b), "view\nmixer\n") {
+		t.Errorf("the Mixer's window was not opened: %q", b)
 	}
 }

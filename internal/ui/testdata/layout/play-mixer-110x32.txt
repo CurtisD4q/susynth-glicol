@@ -1,4 +1,4 @@
-  code  ^E run block · Alt+Enter run all                         mixer  2 bass 65% · a4 · no fx · lp 4.8k
+  code  Alt+Enter run · ^G stop · a change lands on the bar      mixer  2 bass 65% · a4 · no fx · lp 4.8k
    1 // bpm 120                                                │    drums▸bass  hats  keys  lead1›│ MASTER
    2 bass: saw 55                                              │     · ██  · ··  · ··  · ··  · ·· │  · ··
    3   >> lpf 300.0 1.0                                        │     · ██  · ··  · ··  ● ··  · ·· │  · ··

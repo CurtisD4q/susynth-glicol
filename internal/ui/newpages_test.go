@@ -58,6 +58,7 @@ func TestLinkShowsOnTheTransportAndInSettings(t *testing.T) {
 // On Play, a loop that plays a plug-in says which and how it is; Sounds
 // lists the plug-ins with their kind; Help explains the new words.
 func TestPluginsShowOnPlaySoundsAndHelp(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a, _ := plugApp(t)
 	a.gotoPage(pagePlay)
 	text := strings.Join(a.drawText(160, 45), "\n")

@@ -134,10 +134,10 @@ func TestViewerKeysStayOutOfTheEditor(t *testing.T) {
 func TestViewerPages(t *testing.T) {
 	a := viewApp(t)
 	c := viewerFor(t, a, "sets", 0, 0)
-	if m := nextFrame(t, a, c); m.Kind != "bye" || !strings.Contains(m.Text, "tracks, roll, mixer, log") {
+	if m := nextFrame(t, a, c); m.Kind != "bye" || !strings.Contains(m.Text, "tracks, mixer, log") {
 		t.Errorf("a page with no viewer: %+v", m)
 	}
-	for in, want := range map[string]string{"Tracks": "tracks", "piano-roll": "roll", "Piano roll": "roll", "MIXER": "mixer", "log": "log"} {
+	for in, want := range map[string]string{"Tracks": "tracks", "MIXER": "mixer", "Log": "log"} {
 		if p, ok := viewPageNamed(in); !ok || p.name != want {
 			t.Errorf("%q is %q %v, want %q", in, p.name, ok, want)
 		}
@@ -247,7 +247,7 @@ func TestOpenViewRunsTheTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.cfg.ViewTerm = script + " -e {cmd}"
-	a.openView(viewPages[2]) // the Mixer
+	a.openView(viewPages[1]) // the Mixer
 	var out []byte
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if b, err := os.ReadFile(got); err == nil && len(b) > 0 {
@@ -274,7 +274,7 @@ func TestOpenViewBeside(t *testing.T) {
 		ran = append(ran, argv)
 		return "tmux", nil
 	}
-	a.openViewBeside(viewPages[2]) // the Mixer
+	a.openViewBeside(viewPages[1]) // the Mixer
 	if len(ran) != 1 || len(ran[0]) != 5 || ran[0][1] != "view" || ran[0][2] != "mixer" || ran[0][3] != "-socket" || ran[0][4] != a.views.path {
 		t.Fatalf("the pane was given %q", ran)
 	}
@@ -341,16 +341,16 @@ func TestAltVThenANumberOpensThatPage(t *testing.T) {
 		return string(b)
 	}
 	press(a, altKey('v'))
-	if a.awaiting != "view" || !strings.Contains(a.log[len(a.log)-1].Text, "3 Mixer") {
+	if a.awaiting != "view" || !strings.Contains(a.log[len(a.log)-1].Text, "2 Mixer") {
 		t.Fatalf("Alt+v waits for a number, saying which: %q, %q", a.awaiting, a.log[len(a.log)-1].Text)
 	}
-	press(a, rk('3'))
+	press(a, rk('2'))
 	if out := ran(1); !strings.Contains(out, "view\nmixer\n") || a.awaiting != "" {
-		t.Fatalf("Alt+v 3 opens the Mixer:\n%s", out)
+		t.Fatalf("Alt+v 2 opens the Mixer:\n%s", out)
 	}
-	press(a, altKey('v'), altKey('2')) // Alt held through both
-	if out := ran(2); !strings.Contains(out, "view\nroll\n") {
-		t.Fatalf("Alt+v Alt+2 opens the piano roll:\n%s", out)
+	press(a, altKey('v'), altKey('3')) // Alt held through both
+	if out := ran(2); !strings.Contains(out, "view\nlog\n") {
+		t.Fatalf("Alt+v Alt+3 opens the log:\n%s", out)
 	}
 	for _, k := range []key{{kind: kEsc}, rk('9'), rk('x')} {
 		press(a, altKey('v'), k)

@@ -37,11 +37,11 @@ func TestSoundsDescriptionFollowsTheCursor(t *testing.T) {
 	a, draw := shownApp(t, pageSounds)
 	down(a, draw, 2)
 	it, ok := a.selectedSound(a.scr)
-	if !ok || it.name != "sine" {
+	if !ok || it.name != "saw" {
 		t.Fatalf("selected %q, %v", it.name, ok)
 	}
-	if got := draw(); !strings.Contains(got, "try it: use_synth :sine") {
-		t.Fatalf("the description is not about sine:\n%s", got)
+	if got := draw(); !strings.Contains(got, "buzz: saw 110") {
+		t.Fatalf("the description is not about saw:\n%s", got)
 	}
 }
 
@@ -49,13 +49,13 @@ func TestSoundsGroupHeadingIsDescribed(t *testing.T) {
 	a, draw := shownApp(t, pageSounds)
 	synths := 0
 	for _, it := range a.sounds() {
-		if it.group == "Synths" {
+		if it.group == "Oscillators" {
 			synths++
 		}
 	}
 	down(a, draw, synths+1) // past its heading and its sounds
-	if got := draw(); !strings.Contains(got, blurbOf("Drum synths")) {
-		t.Fatalf("the Drum synths heading is not described:\n%s", got)
+	if got := draw(); !strings.Contains(got, blurbOf("Sequences")) {
+		t.Fatalf("the Sequences heading is not described:\n%s", got)
 	}
 }
 
@@ -63,8 +63,8 @@ func TestSoundsInsertUsesTheRowUnderTheCursor(t *testing.T) {
 	a, draw := shownApp(t, pageSounds)
 	down(a, draw, 2)
 	a.grab(nil, &mint.Key{Name: "i"})
-	if !strings.Contains(a.ed.Text(), "use_synth :sine\n") {
-		t.Fatalf("i did not insert the sine example:\n%s", a.ed.Text())
+	if !strings.Contains(a.ed.Text(), "buzz: saw 110") {
+		t.Fatalf("i did not insert the saw example:\n%s", a.ed.Text())
 	}
 }
 

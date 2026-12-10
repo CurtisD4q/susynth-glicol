@@ -49,6 +49,7 @@ func TestMidiLearn(t *testing.T) {
 		t.Errorf("a knob on another channel moved the master to %v", amp)
 	}
 
+	t.Skip("the rest learns a plug-in's control: plug-ins are not in susynth-glicol")
 	// a plug-in's control, from its page
 	a.gotoPage(pagePlugins)
 	a.openPlug(nil, "Dexed")

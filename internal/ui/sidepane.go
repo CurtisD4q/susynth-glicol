@@ -6,7 +6,7 @@ import (
 )
 
 // The pane beside the code on the Play page shows one tool at a time:
-// Tracks, the piano roll, the Mixer, the log, Sounds or Plug-ins. Alt+r
+// Tracks, the Mixer, the log or Sounds. Alt+r
 // then a number chooses one (the first four are numbered as Alt+v's
 // windows), and Alt+r then + or - steps through them. Alt+c gives the
 // pane the keys, for the tools that take them, and Esc gives them back.
@@ -25,11 +25,9 @@ type sideTool struct {
 // sideTools are the tools in the order of Alt+r's numbers.
 var sideTools = []sideTool{
 	{sideTracks, "Tracks", true},
-	{sideRoll, "Piano roll", false},
 	{sideMixer, "Mixer", true},
 	{sideLog, "Log", false},
 	{sideSounds, "Sounds", true},
-	{sidePlugins, "Plug-ins", true},
 }
 
 func toolOf(s sidePane) (int, sideTool) {
@@ -243,9 +241,7 @@ func (a *App) soundsKey(k key) {
 				a.ps.sel = i
 			}
 		}
-	case k.kind == kEnter || isRune(' '):
-		a.audition(row.item)
-	case isRune('i'):
+	case k.kind == kEnter || isRune(' ') || isRune('i'):
 		a.insertExample(row.item)
 	}
 }

@@ -26,7 +26,7 @@ import (
 // in any other Mint program; in the editor, where m is typed, it is Alt+m.
 
 // pageIcons are the pages' icons, in page order.
-var pageIcons = []string{"▶", "≡", "●", "♪", "⚙", "?", "◈", "▮", "◆", "▤", "▦"}
+var pageIcons = []string{"▶", "≡", "●", "♪", "⚙", "?", "▮", "▤", "", "◈", "◆", "▦"}
 
 // app is the Mint program: one page per item, no launch menu.
 func (a *App) app() *mint.App {
@@ -50,7 +50,7 @@ func (a *App) app() *mint.App {
 		// they are all on the Help page.
 		HideKeys: true,
 	}
-	for i := range pageNames {
+	for i := range int(numPages) {
 		p := page(i)
 		app.Items = append(app.Items, mint.HomeItem{
 			Icon:  pageIcons[i],
@@ -81,7 +81,7 @@ func (a *App) screen(p page) *mint.Screen {
 	switch p {
 	case pagePlay:
 		s.TopTitle = "code"
-		s.TopInfo = func() string { return "^E run block · Alt+Enter run all" }
+		s.TopInfo = func() string { return "Alt+Enter run · ^G stop · a change lands on the bar" }
 		s.TopWidth = 0.58
 		if a.th.CellW > 2 { // projector themes: give the step display more room
 			s.TopWidth = 0.45
@@ -195,6 +195,10 @@ func (a *App) setPage(p page) {
 // the key is done, which calls screen and so setPage.
 func (a *App) gotoPage(p page) {
 	if p == a.page {
+		return
+	}
+	if p >= numPages {
+		a.say(pageNames[p]+" is not in susynth-glicol: Glicol makes sound, not notes", false)
 		return
 	}
 	if a.ctx != nil {
@@ -408,13 +412,13 @@ func (a *App) hints(p page) string {
 	}
 	switch p {
 	case pageSets:
-		return "↑↓ select   ⏎ load   a set list   n new   d delete   m pages   ^Q quit"
+		return "↑↓ select   ⏎ load   n new   d delete   m pages   ^Q quit"
 	case pageRecs:
 		return "↑↓ select   ⏎ path   d delete   m pages   ^Q quit"
 	case pageSounds:
-		return "↑↓ select   ⏎ preview   ←→ fold   i insert   m pages   ^Q quit"
+		return "↑↓ select   ⏎ insert   ←→ fold   m pages   ^Q quit"
 	case pageTracks:
-		return "↑↓ choose  ←→ level  u mute  s solo  , . filter  k stop  ⏎ code  m pages"
+		return "↑↓ choose  ←→ level  u mute  s solo  , . filter  k silence  ⏎ chain  m pages"
 	case pageRoll:
 		return "^P play   ^G stop   ^R rec   m pages   ^Q quit"
 	case pageSettings:

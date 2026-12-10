@@ -56,6 +56,7 @@ func TestTracksPage(t *testing.T) {
 
 // The piano roll page is the roll with the page to itself.
 func TestPianoRollPage(t *testing.T) {
+	t.Skip("the piano roll is not in susynth-glicol: Glicol sends no notes")
 	a := layoutApp(t, "default", pageRoll)
 	busyDesk(a)
 	text := strings.Join(a.drawText(110, 32), "\n")

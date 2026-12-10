@@ -2,17 +2,27 @@ package live
 
 import (
 	"math"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
 )
 
+// testCache keeps the compiled engine for every test in the package.
+var testCache = func() string {
+	d, err := os.MkdirTemp("", "susynth-glicol-test-")
+	if err != nil {
+		return ""
+	}
+	return d
+}()
+
 func render(t *testing.T, code string, seconds float64) ([]float32, []Note, *engine.Engine) {
 	t.Helper()
 	eng := engine.New()
 	var out []float32
-	notes, err := Render(eng, code, seconds, func(b []float32) error {
+	notes, err := Render(eng, testCache, code, seconds, func(b []float32) error {
 		out = append(out, b...)
 		return nil
 	})
@@ -99,7 +109,7 @@ func trackNames(e *engine.Engine) (names []string) {
 }
 
 func TestAChangeWaitsForTheBarAndStopStartsAgain(t *testing.T) {
-	s := New(engine.New(), "")
+	s := New(engine.New(), testCache)
 	defer s.Close()
 	<-s.Ready()
 	if err := s.Err(); err != nil {

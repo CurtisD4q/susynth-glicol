@@ -1,4 +1,4 @@
-  code  ^E run block                tracks  6 playing
+  code  Alt+Enter run · ^G stop     tracks  6 playing
    1 // bpm 120                   │ 1 drums   ███ MS
    2 bass: saw 55                 │ •··· ··◆· ···· ····
    3   >> lpf 300.0 1.0           │ 2 bass    █▊· MS

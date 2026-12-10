@@ -127,6 +127,7 @@ func plugApp(t *testing.T) (*App, *fakePlugs) {
 // The Plug-ins page lists what the set plays and how each is doing, and
 // what is installed; its keys act on the plug-in under the cursor.
 func TestPluginsPage(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a, f := plugApp(t)
 	text := strings.Join(a.drawText(140, 40), "\n")
 	// in plain words: no formats, block counts or folders in the tables
@@ -171,6 +172,7 @@ func TestPluginsPage(t *testing.T) {
 // A plug-in's controls: listed with their ranges and what the set has set,
 // searched, and put into the set as plugin_set.
 func TestPluginControls(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a, f := plugApp(t)
 	a.openPlug(nil, "Dexed")
 	text := strings.Join(a.drawText(140, 40), "\n")
@@ -239,6 +241,7 @@ func TestPluginControls(t *testing.T) {
 }
 
 func TestPluginsPageWithoutPlugins(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a := layoutApp(t, "default", pagePlugins)
 	a.plugWhy = "susynth-plughost is not installed beside susynth"
 	text := strings.Join(a.drawText(110, 32), "\n")

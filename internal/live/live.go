@@ -466,8 +466,9 @@ func (s *Seq) Check(code string) []Note {
 
 // Render plays code through the engine without a sound device: seconds of
 // it, written a block at a time. The notes are what Glicol refused.
-func Render(eng *engine.Engine, code string, seconds float64, write func([]float32) error) ([]Note, error) {
-	s := New(eng, "")
+// cacheDir keeps the compiled engine between renders ("": none).
+func Render(eng *engine.Engine, cacheDir, code string, seconds float64, write func([]float32) error) ([]Note, error) {
+	s := New(eng, cacheDir)
 	defer s.Close()
 	<-s.ready
 	if err := s.Err(); err != nil {

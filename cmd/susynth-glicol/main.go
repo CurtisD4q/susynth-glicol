@@ -278,7 +278,7 @@ func renderTo(e *engine.Engine, in, code, out string, secs float64) (errs int, e
 	if err != nil {
 		return 0, err
 	}
-	ns, err := live.Render(e, code, secs, w.Write)
+	ns, err := live.Render(e, paths.CacheDir(), code, secs, w.Write)
 	errs = printNotes(in, ns)
 	if cerr := w.Close(); err == nil {
 		err = cerr

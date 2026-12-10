@@ -1,24 +1,24 @@
-  sounds  susynth's own sounds, by Sonic Pi's names · ←→ fold a group
-  ▾ Synths                                                                    █
-    beep                 pure sine (Sonic Pi's default)              ▶ preview█
-    sine                 pure sine                                   ▶ preview│
-    mod_sine             sine                                        ▶ preview│
-    mod_beep             sine                                        ▶ preview│
-    saw                  saw, gently low-passed                      ▶ preview│
-    mod_saw              saw                                         ▶ preview│
-    tb303                Roland TB-303 style bass (Sonic Pi's desi…  ▶ preview│
-    zawa                 sync saw wobble (Sonic Pi's design)         ▶ preview│
-    growl                growling saw and sine (Sonic Pi's design)   ▶ preview│
-    winwood_lead         Winwood lead (Sonic Pi's design)            ▶ preview│
-    bass_foundation      saw bass (Sonic Pi's design)                ▶ preview│
-    bass_highend         driven saw bass (Sonic Pi's design)         ▶ preview│
-    dsaw                 two saws a tenth of a semitone apart        ▶ preview│
-    mod_dsaw             two detuned saws                            ▶ preview│
-    supersaw             supersaw (Sonic Pi's design)                ▶ preview│
-    prophet              pulse-width-modulated pulses, Prophet-sty…  ▶ preview│
-    blade                saw with vibrato through violin formants    ▶ preview│
+  sounds  Glicol's nodes · Enter or i inserts the example · ←→ fold a group
+  ▾ Oscillators                                                               █
+    sin                  a sine wave; its number is the pitch in Hz…  i insert█
+    saw                  a sawtooth wave, bright and buzzy            i insert█
+    squ                  a square wave, hollow                        i insert█
+    tri                  a triangle wave, soft                        i insert█
+    noise                white noise; its number is the seed          i insert█
+    imp                  a click, this many times a second            i insert█
+                                                                              █
+  ▾ Sequences                                                                 █
+    seq                  one bar of steps: MIDI notes and _ rests; …  i insert│
+    choose               picks one of its notes each time a seq pla…  i insert│
+    speed                plays a seq faster: 2.0 is two bars in one   i insert│
+                                                                              │
+  ▾ Synths                                                                    │
+    sawsynth             a saw note for each step of a seq; attack …  i insert│
+    squsynth             a square note for each step of a seq         i insert│
+    trisynth             a triangle note for each step of a seq       i insert│
+                                                                              │
 
-  use_synth :name, then play notes; each plays the nearest susynth voice
+  the sound itself: a wave at a pitch in Hz
   Enter or ←→ opens and folds this group
   sounds  night-drive •  ▶ 60 bpm  bar 1 ●○○○  rec off                no audio
 

@@ -1,18 +1,18 @@
-  code  ^E run block                log  Alt+↑↓ scroll
+  code  Alt+Enter run · ^G stop     log  Alt+↑↓ scroll
    1 // bpm 120                   │· set loaded
-   2 bass: saw 55                 │! line 12: undefined
-   3   >> lpf 300.0 1.0           │  method `plya' for
-   4                              │  main: did you mean
-   5   >> mul 0.3                 │  play?
-   6 // the end                   │  bar 1
-                                  │  tick
-                                  │  tick
-                                  │  tick
-                                  │  tick
-                                  │  tick
-                                  │
-                                  │
-                                  │
+   2 bass: saw 55                 │! line 12: Glicol
+   3   >> lpf 300.0 1.0           │  expected a node (such
+   4                              │  as sin, seq or mul),
+   5   >> mul 0.3                 │  and found “lfp”.
+   6 // the end                   │  There is no node
+                                  │  called lfp; did you
+                                  │  mean lpf?
+                                  │· Glicol is ready
+                                  │· ran lines 1–20
+                                  │· ran lines 1–20
+                                  │· ran lines 1–20
+                                  │· ran lines 1–20
+                                  │· ran lines 1–20
                                   │
                                   │
                                   │

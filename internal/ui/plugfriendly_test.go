@@ -84,6 +84,7 @@ func TestControlSlidersAndTypedValues(t *testing.T) {
 // f makes a control a favourite: it comes first, starred, and is kept
 // with the set.
 func TestFavouriteControls(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a, _ := plugApp(t)
 	a.openPlug(nil, "Dexed")
 	onControl(t, a, "Lfo Rate")

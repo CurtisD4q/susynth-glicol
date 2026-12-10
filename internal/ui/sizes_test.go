@@ -36,7 +36,6 @@ func toolText(a *App, tool string, w, h int) []string {
 // toolSizes are a size in each layout, for each tool.
 var toolSizes = map[string]map[mint.Size][2]int{
 	"tracks": {mint.SizeFull: {60, 20}, mint.SizeNarrow: {20, 20}, mint.SizeShort: {60, 5}, mint.SizeTiny: {20, 4}},
-	"roll":   {mint.SizeFull: {60, 20}, mint.SizeNarrow: {24, 20}, mint.SizeShort: {60, 7}, mint.SizeTiny: {20, 4}},
 	"mixer":  {mint.SizeFull: {110, 20}, mint.SizeNarrow: {30, 16}, mint.SizeShort: {70, 7}, mint.SizeTiny: {22, 5}},
 	"log":    {mint.SizeFull: {60, 20}, mint.SizeNarrow: {24, 20}, mint.SizeShort: {60, 4}, mint.SizeTiny: {20, 3}},
 }
@@ -51,10 +50,10 @@ func sizesApp(t *testing.T) *App {
 		at = at.Add(time.Second)
 	}
 	say("info", "set loaded")
-	say("err", "line 12: undefined method `plya' for main: did you mean play?")
-	say("puts", "bar 1")
+	say("err", "line 12: Glicol expected a node (such as sin, seq or mul), and found “lfp”. There is no node called lfp; did you mean lpf?")
+	say("info", "Glicol is ready")
 	for i := 0; i < 5; i++ {
-		say("puts", "tick")
+		say("info", "ran lines 1–20")
 	}
 	return a
 }
@@ -115,19 +114,19 @@ func TestTracksShortAndTiny(t *testing.T) {
 func TestLogAtTheFourSizes(t *testing.T) {
 	a := sizesApp(t)
 	full := strings.Join(toolText(a, "log", 60, 20), "\n")
-	if !strings.Contains(full, "17:00:01") || strings.Count(full, "tick") != 5 {
+	if !strings.Contains(full, "17:00:01") || strings.Count(full, "ran lines 1–20") != 5 {
 		t.Errorf("full:\n%s", full)
 	}
 	narrow := strings.Join(toolText(a, "log", 24, 20), "\n")
-	if strings.Contains(narrow, "17:00") || !strings.Contains(narrow, "play?") || !strings.Contains(narrow, "! line 12:") {
+	if strings.Contains(narrow, "17:00") || !strings.Contains(narrow, "lpf?") || !strings.Contains(narrow, "! line 12:") {
 		t.Errorf("narrow should wrap the error and drop the time:\n%s", narrow)
 	}
 	short := strings.Join(toolText(a, "log", 60, 4), "\n")
-	if !strings.Contains(short, "tick ×5") || !strings.Contains(short, "bar 1") {
-		t.Errorf("short should fold the ticks:\n%s", short)
+	if !strings.Contains(short, "ran lines 1–20 ×5") || !strings.Contains(short, "Glicol is ready") {
+		t.Errorf("short should fold the runs:\n%s", short)
 	}
 	tiny := toolText(a, "log", 20, 3)
-	if !strings.Contains(tiny[0], "1 error above") || !strings.Contains(strings.Join(tiny, "\n"), "tick ×5") {
+	if !strings.Contains(tiny[0], "1 error above") || !strings.Contains(strings.Join(tiny, "\n"), "×5") {
 		t.Errorf("tiny:\n%s", strings.Join(tiny, "\n"))
 	}
 }
@@ -207,8 +206,8 @@ func TestCodeOnly(t *testing.T) {
 		t.Error("Alt+c gave the keys to a pane that is not shown")
 	}
 	press(a, altKey('r'), rk('2'))
-	if a.cfg.CodeOnly || a.side != sideRoll || !strings.Contains(strings.Join(a.drawRows(110), "\n"), " piano roll ") {
-		t.Fatal("Alt+r 2 did not bring the piano roll back")
+	if a.cfg.CodeOnly || a.side != sideMixer || !strings.Contains(strings.Join(a.drawRows(110), "\n"), " mixer ") {
+		t.Fatal("Alt+r 2 did not bring the Mixer back")
 	}
 	a.changeSetting(setPlayPage, 1, false)
 	if !a.cfg.CodeOnly || a.settingValue(setPlayPage) != "code only" {

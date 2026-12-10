@@ -208,6 +208,7 @@ func lastSet(f *fakePlugs) string {
 // Each control moves as what it is: a list to its next value, a switch
 // over, a stepped control one step, one that wraps round past its end.
 func TestControlsMoveByTheirShape(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a, f := bigPlug(t)
 	text := strings.Join(a.drawText(120, 40), "\n")
 	for _, want := range []string{"Big · synth · pages from the plug-in", "PLAY  ‹ Main ›  1 of 2", "[LP]", "[ ]", "20 Hz", "▸ Osc 1–10 (30)", "▸ Env (3)", "▸ More (6)"} {
@@ -247,6 +248,7 @@ func TestControlsMoveByTheirShape(t *testing.T) {
 // Groups fold and open; a grid's cells are reached with ↑↓ and [ ]; Tab
 // goes round the Play strip's pages, and from group to group.
 func TestGroupsGridsAndPages(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a, f := bigPlug(t)
 	a.drawText(120, 40)
 	if got := plugNames(a); len(got) != 6 {
@@ -334,6 +336,7 @@ func TestPlayStripAndKindAreThePersons(t *testing.T) {
 
 // A plug-in whose every control fits is just the list, with no heading.
 func TestTinyPlugInIsJustAList(t *testing.T) {
+	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
 	a, f := plugApp(t)
 	f.params = map[string][]plugin.Param{"Gain": params("Gain", "Pan", "Invert")}
 	a.openPlug(nil, "Gain")

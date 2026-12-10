@@ -1,4 +1,4 @@
-  code  ^E run block · Alt+Enter run all          tracks  2 playing · Alt+c chooses one
+  code  Alt+Enter run · ^G stop                   tracks  2 playing · Alt+c chooses one
    1 // bpm 120                                 │ 1 drums   ······ 100% MS not in code
    2 bass: saw 55                               │ ◆  ·  ·  ·   ·  ·  ·  ·   ·  ·  ·  ·   ·  ·  ·  ·
    3   >> lpf 300.0 1.0                         │ 2 bass    ······ 100% MS

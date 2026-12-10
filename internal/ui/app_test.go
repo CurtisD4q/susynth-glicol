@@ -182,12 +182,12 @@ func TestPageKeysSkipTheEditor(t *testing.T) {
 	}
 	a.page = pagePlay
 	a.handleKey(key{kind: kRune, r: 'b', alt: true})
-	if a.page != pageRoll {
-		t.Fatalf("Alt+b from Play -> page %d, want the piano roll, the last page", a.page)
+	if a.page != pageTracks {
+		t.Fatalf("Alt+b from Play -> page %d, want Tracks, the last page", a.page)
 	}
 	a.handleKey(key{kind: kRune, r: 'f', alt: true})
 	if a.page != pagePlay {
-		t.Fatalf("Alt+f from Perform -> page %d, want Play", a.page)
+		t.Fatalf("Alt+f from Tracks -> page %d, want Play", a.page)
 	}
 
 	// Older cycle keys still move, and never insert.
@@ -282,7 +282,7 @@ func TestTheTrailAndThePageIcons(t *testing.T) {
 	// panes' bands. There are no page icons down the left: the page has
 	// every column, and Esc m opens the pages as Mint's pop-up from the
 	// editor.
-	if !strings.Contains(rows[0], " code  ^E run block") || !strings.Contains(rows[0], " tracks ") {
+	if !strings.Contains(rows[0], " code  Alt+Enter run") || !strings.Contains(rows[0], " tracks ") {
 		t.Errorf("the first row is not the panes' bands: %q", rows[0])
 	}
 	// The bottom band says the page, the set and the transport, over a
@@ -290,7 +290,7 @@ func TestTheTrailAndThePageIcons(t *testing.T) {
 	if band := rows[len(rows)-2]; !strings.Contains(band, " play ") || !strings.Contains(band, "bpm") || !strings.Contains(band, "rec off") {
 		t.Errorf("the bottom band: %q", band)
 	}
-	for _, icon := range pageIcons[1:] {
+	for _, icon := range pageIcons[1:numPages] {
 		if strings.Contains(strings.Join(rows[3:], "\n"), "  "+icon+"  ") {
 			t.Errorf("the %s icon is drawn down the left:\n%s", icon, screen)
 		}
@@ -333,7 +333,7 @@ func TestTheTrailAndThePageIcons(t *testing.T) {
 	}
 	body := all.String()
 	for _, want := range []string{"press Alt+m there", "the Sounds page", "the Settings page", "Alt+f  /  Alt+b",
-		"a add to the set list", "Enter show the path", "i insert the example", "[ ] reorder", "←→ change"} {
+		"Enter show the path", "i insert the example", "←→ change", "bpm 140"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("help text missing %q", want)
 		}

@@ -1,17 +1,17 @@
 · set loaded
-! line 12: undefined
-  method `plya' for
-  main: did you mean
-  play?
-  bar 1
-  tick
-  tick
-  tick
-  tick
-  tick
-
-
-
+! line 12: Glicol
+  expected a node (such
+  as sin, seq or mul),
+  and found “lfp”.
+  There is no node
+  called lfp; did you
+  mean lpf?
+· Glicol is ready
+· ran lines 1–20
+· ran lines 1–20
+· ran lines 1–20
+· ran lines 1–20
+· ran lines 1–20
 
 
 
