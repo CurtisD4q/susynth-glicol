@@ -1,0 +1,24 @@
+  mixer  1 drums 100% · — · no fx · lp open · ←→ choose · ↑↓ level
+    ▸1 drums   2 bass                   │ MASTER  │ Volume                 100%
+      · ··      · ··                    │  · ··   │ Drive                   50%
+   0  ● ··      ● ··                    │  ● ··   │ High-pass               off
+      ┃ ··      ┃ ··                    │  ┃ ··   │ Low-pass                off
+      ┃ ··      ┃ ··                    │  ┃ ··   │ Mono                    off
+  -6  ┃ ··      ┃ ··                    │  ┃ ··   │ Swap channels           off
+      ┃ ··      ┃ ··                    │  ┃ ··   │ Limiter                  on
+ -12  ┃ ··      ┃ ··                    │  ┃ ··   │ Reset                 Enter
+      ┃ ··      ┃ ··                    │  ┃ ··   │
+      ┃ ··      ┃ ··                    │  ┃ ··   │ Tab: these ⇄ the strips
+      ┃ ··      ┃ ··                    │  ┃ ··   │
+ -24  ┃ ··      ┃ ··                    │  ┃ ··   │
+      ┃ ··      ┃ ··                    │  ┃ ··   │
+      ┃ ··      ┃ ··                    │  ┃ ··   │
+      ┃ ··      ┃ ··                    │  ┃ ··   │
+ -36  ┃ ··      ┃ ··                    │  ┃ ··   │
+      ┃ ··      ┃ ··                    │  ┃ ··   │
+      ┃ ··      ┃ ··                    │  ┃ ··   │
+ off  ┃ ··      ┃ ··                    │  ┃ ··   │
+     0.0       0.0                      │ 0.0 dB  │
+     m s       m s                      │ lim —   │
+  mixer  night-drive •  ▶ 60 bpm  bar 1 ●○○○  rec off                 no audio
+

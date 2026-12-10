@@ -1,0 +1,24 @@
+  sounds  susynth's own sounds, by Sonic Pi's names · ←→ fold a group
+  ▾ Synths                                                                    █
+    beep                 pure sine (Sonic Pi's default)              ▶ preview█
+    sine                 pure sine                                   ▶ preview│
+    mod_sine             sine                                        ▶ preview│
+    mod_beep             sine                                        ▶ preview│
+    saw                  saw, gently low-passed                      ▶ preview│
+    mod_saw              saw                                         ▶ preview│
+    tb303                Roland TB-303 style bass (Sonic Pi's desi…  ▶ preview│
+    zawa                 sync saw wobble (Sonic Pi's design)         ▶ preview│
+    growl                growling saw and sine (Sonic Pi's design)   ▶ preview│
+    winwood_lead         Winwood lead (Sonic Pi's design)            ▶ preview│
+    bass_foundation      saw bass (Sonic Pi's design)                ▶ preview│
+    bass_highend         driven saw bass (Sonic Pi's design)         ▶ preview│
+    dsaw                 two saws a tenth of a semitone apart        ▶ preview│
+    mod_dsaw             two detuned saws                            ▶ preview│
+    supersaw             supersaw (Sonic Pi's design)                ▶ preview│
+    prophet              pulse-width-modulated pulses, Prophet-sty…  ▶ preview│
+    blade                saw with vibrato through violin formants    ▶ preview│
+
+  use_synth :name, then play notes; each plays the nearest susynth voice
+  Enter or ←→ opens and folds this group
+  sounds  night-drive •  ▶ 60 bpm  bar 1 ●○○○  rec off                no audio
+

@@ -1,0 +1,16 @@
+{
+  "name": "min-kit",
+  "module": "github.com/CurtisD4q/min-kit",
+  "tier": "foundation",
+  "layer": 3,
+  "summary": "Screens and widgets for every program",
+  "audience": "user",
+  "contributorParts": [
+    "examples/"
+  ],
+  "requires": [
+    "min-base",
+    "min-sys"
+  ],
+  "status": "v0"
+}
