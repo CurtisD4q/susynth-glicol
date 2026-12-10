@@ -25,6 +25,7 @@ var Nodes = map[string]bool{
 // ruleWords says what each of Glicol's grammar rules is, in plain words.
 var ruleWords = map[string]string{
 	"EOI":          "the end of the line",
+	"block":        "a chain's name and a colon (such as o:)",
 	"reference":    "a chain's name (such as ~lfo)",
 	"node":         "a node (such as sin, seq or mul)",
 	"number":       "a number",
@@ -130,6 +131,13 @@ func tokenAt(line string, col int) string {
 // hintFor says what is most likely meant, for the mistakes made most.
 func hintFor(line string, col int) string {
 	tok := strings.Trim(tokenAt(line, col), "“”")
+	// A misspelt node reads to Glicol as a chain's name ("lfp" for lpf), so
+	// it stops on the number after it: the word before is the mistake.
+	if prev := wordBefore(line, col); prev != "" && !Nodes[prev] && (tok == "the end of the line" || !isWord(tok)) {
+		if near := nearest(prev); near != "" {
+			return "There is no node called " + prev + "; did you mean " + near + "?"
+		}
+	}
 	switch {
 	case tok == "the end of the line":
 		return ""
@@ -146,6 +154,24 @@ func hintFor(line string, col int) string {
 		return "There is no node called " + tok
 	}
 	return ""
+}
+
+// wordBefore is the word just before column col (from 1), when it follows
+// >> and is not a ~name: a node's place.
+func wordBefore(line string, col int) string {
+	r := []rune(line)
+	i := min(max(col-1, 0), len(r))
+	for i > 0 && unicode.IsSpace(r[i-1]) {
+		i--
+	}
+	j := i
+	for j > 0 && (unicode.IsLetter(r[j-1]) || unicode.IsDigit(r[j-1]) || r[j-1] == '_') {
+		j--
+	}
+	if j == i || !strings.HasSuffix(strings.TrimRightFunc(string(r[:j]), unicode.IsSpace), ">>") {
+		return ""
+	}
+	return string(r[j:i])
 }
 
 func isWord(s string) bool {

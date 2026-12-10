@@ -5,12 +5,14 @@ A terminal instrument for live-coding music in **[Glicol](https://glicol.org)**.
 Glicol's own engine put in: Glicol, written in Rust, compiled to WebAssembly and run by
 [wazero](https://github.com/tetratelabs/wazero) inside one standalone Go binary.
 
-**Status: Glicol plays, live and to a file; the screens still speak of Sonic Pi.** Ruby is
-gone. The editor runs Glicol code: each chain that is heard (`bass: saw 55`) is a track in
-the mixer, with its level, mute, solo, filter and meter, and a change is taken in at the
-next bar, as Glicol does it. What is not done: the help pages, key hints, manual page and
-colouring still describe Sonic Pi's language, the piano roll is empty (Glicol sends no
-notes), and plug-ins, SFZ instruments and `sp` samples are not connected.
+**Status: plays Glicol, live and to a file.** Ruby is gone. Each chain that is heard
+(`bass: saw 55`) is a track in the mixer, with its level, mute, solo, filter and meter, and
+a change is taken in at the next bar, as Glicol does it. The editor colours Glicol, says what
+is wrong with code in plain words, and its Sounds, Help and Settings pages are Glicol's.
+
+Not there yet: `sp` and your own samples (Glicol can play samples; they are not connected),
+starting on a Link session's bar line, and a release. The piano roll, plug-ins and the
+Perform page are put away, because Glicol sends no notes; their code is still in the tree.
 
 ```sh
 make build
@@ -21,7 +23,8 @@ make build
 ./susynth-glicol soak -seconds 30 -edit 4s examples/glass_circuit.glicol
 ```
 
-A set's tempo is 120, Glicol's own, unless a comment says otherwise: `// bpm 140`.
+A set's tempo is the one in Settings (120 to begin with), unless a comment says otherwise:
+`// bpm 140`.
 
 Two things differ from Glicol alone. Code that makes Glicol itself fail is refused before
 it is heard (Glicol 0.13.5 fails on `pan` with a number: use `pan ~p` with `~p: sig 0.5`).
@@ -35,7 +38,8 @@ silence and counted.
    as `glicol.wasm.gz`; `susynth-glicol render song.glicol -o out.wav`.
 3. **Live playback** (done): each Glicol chain is a track in the mixer; a change lands on
    the bar. Ruby is removed.
-4. **Screens**: Glicol in the editor, error lines, tracks, help, examples, the manual page.
+4. **Screens** (done): Glicol in the editor, errors in plain words, the Sounds, Help and
+   Settings pages, the manual page; the pages that need notes put away.
 5. **Samples and sync**: the bundled samples for Glicol's `sp`, Ableton Link.
 6. **Release** and the pmin catalogue entry.
 
