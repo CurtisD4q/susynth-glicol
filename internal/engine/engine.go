@@ -231,6 +231,9 @@ type Engine struct {
 	chainPlugs map[string]ChainPlug // by chain: the plug-ins it plays and goes through (chains.go)
 	chainPre   map[string][]float32 // by chain: its sound with them, this block
 	chainBuf   map[string][]float32 // by chain: the buffers chainPre uses, kept
+	chainHold  map[string]*pdcDelay // by chain: its sound held back to meet the latest chain
+	chainLate  int                  // frames the chains are held back by, for the latest effect on one
+	sfzOut     map[string][]float32 // by chain: this block's SFZ samples, before its effects
 
 	only   string          // when set, only this track is heard
 	played []string        // tracks that have played a sound, in order
@@ -918,9 +921,23 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		e.renderVoiceFn, e.pluginBlockFn = e.renderVoice, func() { e.pluginBlock(e.renderN) }
 	}
 	workPool.share(&e.voiceJob, len(e.voices), e.rtNow, e.pluginBlockFn, e.renderVoiceFn)
+	// a chain on an SFZ instrument: its samples are its sound, made up
+	// here and heard with the chain's (through its effects, in time)
+	sfzByID := e.sfzChainBufs(n)
 	live := e.voices[:0]
 	for vi, v := range e.voices {
 		vb, made := e.vbufs[vi], e.vlen[vi]
+		if cb := sfzByID[v.Track]; cb != nil {
+			for i := 0; i < made*2; i++ {
+				cb[i] += vb[i] * 0.8 // as a voice is heard on its track
+			}
+			gr := gains[v.Track]
+			v.Gain = ramp(gr.from, gr.to, n-1)
+			if !v.Done() {
+				live = append(live, v)
+			}
+			continue
+		}
 		gr, ok := gains[v.Track]
 		if !ok { // its track is gone (Stop): hold the gain while Kill fades it
 			gr = gainRamp{v.Gain, v.Gain}
@@ -963,7 +980,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		}
 	}
 	e.voices = live
-	taken := e.chainsThroughPlugins(chainNames, chainBufs, n)
+	taken := e.chainsThroughPlugins(chainNames, chainBufs, e.sfzOut, n)
 	for _, p := range e.plugParts {
 		if e.plugins == nil {
 			break
@@ -1014,9 +1031,8 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		if pre, ok := e.chainPre[name]; ok {
 			out, scale = pre, 1 // through its plug-ins, at full scale already
 		}
-		// with the internal synth off, only the outputs (MIDI, OSC) play;
-		// a chain on an SFZ instrument is heard by its samples
-		if t == nil || len(out) < 2*n || !e.internal || e.chainSFZ(name) {
+		// with the internal synth off, only the outputs (MIDI, OSC) play
+		if t == nil || len(out) < 2*n || !e.internal {
 			continue
 		}
 		gr := gains[t.id]
@@ -1449,7 +1465,7 @@ func (e *Engine) HeardIn() time.Duration {
 
 func (e *Engine) heardNow() int64 { return e.samples - e.lead - e.mixLate() }
 
-func (e *Engine) mixLate() int64 { return int64(Latency() + e.pdcIn) }
+func (e *Engine) mixLate() int64 { return int64(Latency() + e.pdcIn + e.chainLate) }
 
 // Clicks plays a short click at each of the given engine times (seconds),
 // on no track, even while stopped: the output delay's tap test.
