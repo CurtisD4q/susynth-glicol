@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"sort"
+	"strings"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
 )
@@ -155,4 +156,96 @@ func FromHits(hits []engine.Hit, bpm float64) (notes []Note, names map[int]strin
 		notes = append(notes, Note{Track: id, Channel: ch, Note: n, Vel: Velocity(h.Params.Gain), Start: start, Dur: dur})
 	}
 	return
+}
+
+// FromPlayed turns the notes Glicol's chains played into MIDI notes: one
+// MIDI track per chain, in order (chains not in order follow, as they
+// first play). Drums (bd, sn, hh, and samples whose names say which drum
+// they are) go to the drum channel; a sample that is no drum is counted in
+// skipped. A note lasts as long as its synth sounds, up to a bar, and no
+// longer than until the chain's next note from the same voice.
+func FromPlayed(played []engine.Played, bpm float64, order []string) (notes []Note, names map[int]string, skipped int) {
+	names = map[int]string{}
+	ids := map[string]int{}
+	for _, c := range order {
+		if _, ok := ids[c]; !ok {
+			ids[c] = len(ids) + 1
+		}
+	}
+	beat := func(at int64) float64 { return float64(at) / engine.SampleRate * bpm / 60 }
+	type key struct{ chain, voice string }
+	last := map[key][]int{} // the notes that started together last, by chain and voice
+	for _, p := range played {
+		id, ok := ids[p.Chain]
+		if !ok {
+			id = len(ids) + 1
+			ids[p.Chain] = id
+		}
+		names[id] = p.Chain
+		start := beat(p.At)
+		if d := engine.DrumOf(p.Voice); d != "" {
+			n, ok := drumNote(d)
+			if !ok {
+				skipped++
+				continue
+			}
+			notes = append(notes, Note{Track: id, Channel: DrumChannel, Note: n, Vel: 100, Start: start, Dur: 0.25})
+			continue
+		}
+		ch := (id - 1) % 16
+		if ch == DrumChannel {
+			ch = 15
+		}
+		dur := 4.0
+		if p.Length > 0 {
+			dur = min(dur, p.Length*bpm/60)
+		}
+		k := key{p.Chain, p.Voice}
+		var now []int
+		for _, i := range last[k] {
+			if notes[i].Start < start {
+				notes[i].Dur = min(notes[i].Dur, start-notes[i].Start)
+			} else {
+				now = append(now, i) // a chord: notes that start together
+			}
+		}
+		last[k] = append(now, len(notes))
+		n := int(p.Note + 0.5)
+		if n < 0 || n > 127 {
+			skipped++
+			continue
+		}
+		notes = append(notes, Note{Track: id, Channel: ch, Note: n, Vel: 100, Start: start, Dur: max(dur, 1.0/32)})
+	}
+	return notes, names, skipped
+}
+
+// drumNote is the General MIDI drum a drum or sample name means: bd, sn
+// and hh, and samples named for a drum (bd_haus, drum_snare_hard,
+// drum_cymbal_closed, 808cp…).
+func drumNote(name string) (int, bool) {
+	name = strings.ToLower(name)
+	if n, ok := gmDrums[name]; ok {
+		return n, true
+	}
+	// whole words for the short names (808bd is 808 and bd), anywhere
+	// for the longer ones
+	words := strings.FieldsFunc(name, func(r rune) bool { return r < 'a' || r > 'z' })
+	for _, w := range words {
+		if n, ok := gmDrums[w]; ok {
+			return n, true
+		}
+	}
+	for _, d := range []struct {
+		part string
+		note int
+	}{
+		{"drum_bass", 36}, {"bass_hard", 36}, {"bass_soft", 36}, {"snare", 38},
+		{"cymbal_open", 46}, {"cymbal_closed", 42}, {"cymbal", 49}, {"tom", 45},
+	} {
+		if strings.Contains(name, d.part) {
+			return d.note, true
+		}
+	}
+	return 0, false
 }

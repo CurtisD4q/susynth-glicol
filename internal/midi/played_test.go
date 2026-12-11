@@ -1,0 +1,65 @@
+package midi
+
+import (
+	"testing"
+
+	"github.com/susynth/susynth-glicol/internal/engine"
+)
+
+func TestFromPlayed(t *testing.T) {
+	beat := int64(engine.SampleRate / 2) // 120 bpm
+	played := []engine.Played{
+		// a chord, then the next chord: the first ends where the second starts
+		{Chain: "pad", At: 0, Note: 57, Voice: "sawsynth", Length: 4},
+		{Chain: "pad", At: 0, Note: 60, Voice: "sawsynth", Length: 4},
+		{Chain: "kick", At: 0, Voice: "bd"},
+		{Chain: "pad", At: 2 * beat, Note: 62, Voice: "sawsynth", Length: 4},
+		// a short synth note sounds for its length
+		{Chain: "lead", At: beat, Note: 72.2, Voice: "squsynth", Length: 0.25},
+		{Chain: "perc", At: beat, Voice: "sp:808cp"},
+		{Chain: "perc", At: beat, Voice: "sp:ambi_choir"},
+	}
+	notes, names, skipped := FromPlayed(played, 120, []string{"lead", "pad", "kick", "perc"})
+	if skipped != 1 {
+		t.Errorf("skipped %d, want 1 (the choir)", skipped)
+	}
+	if names[1] != "lead" || names[2] != "pad" || names[3] != "kick" || names[4] != "perc" {
+		t.Errorf("tracks follow the code: %v", names)
+	}
+	type nd struct {
+		track, ch, note int
+		start, dur      float64
+	}
+	var got []nd
+	for _, n := range notes {
+		got = append(got, nd{n.Track, n.Channel, n.Note, n.Start, n.Dur})
+	}
+	want := []nd{
+		{2, 1, 57, 0, 2}, {2, 1, 60, 0, 2}, {3, DrumChannel, 36, 0, 0.25},
+		{2, 1, 62, 2, 4}, {1, 0, 72, 1, 0.5}, {4, DrumChannel, 39, 1, 0.25},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %v\nwant %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("note %d: got %v, want %v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestDrumNote(t *testing.T) {
+	for name, want := range map[string]int{
+		"bd": 36, "bd_haus": 36, "808bd": 36, "drum_bass_hard": 36, "sn_dub": 38, "drum_snare_hard": 38,
+		"drum_cymbal_closed": 42, "drum_cymbal_open": 46, "808oh": 46, "hh": 42, "drum_tom_mid_soft": 45,
+	} {
+		if got, ok := drumNote(name); !ok || got != want {
+			t.Errorf("%s: got %d %v, want %d", name, got, ok, want)
+		}
+	}
+	for _, name := range []string{"ambi_choir", "guit_harmonics", "loop_amen"} {
+		if n, ok := drumNote(name); ok {
+			t.Errorf("%s is no drum, got %d", name, n)
+		}
+	}
+}

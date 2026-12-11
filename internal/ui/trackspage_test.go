@@ -53,3 +53,26 @@ func TestTracksPage(t *testing.T) {
 		t.Errorf("Esc left the page at %d", a.page)
 	}
 }
+
+// The piano roll page is the roll with the page to itself.
+func TestPianoRollPage(t *testing.T) {
+	t.Skip("the piano roll is not in susynth-glicol: Glicol sends no notes")
+	a := layoutApp(t, "default", pageRoll)
+	busyDesk(a)
+	text := strings.Join(a.drawText(110, 32), "\n")
+	for _, want := range []string{" piano roll ", "c4", "1 drums", "6 pad"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the piano roll page should show %q\n%s", want, text)
+		}
+	}
+	// its width is the page's: a bar line in the left quarter
+	for _, r := range a.drawText(110, 32)[4:8] {
+		if i := strings.IndexAny(r, "┇"); i >= 0 && len([]rune(r[:i])) > 30 {
+			t.Errorf("the roll does not start at the left: %q", r)
+		}
+	}
+	press(a, key{kind: kDown}, rk('u')) // nothing to press
+	if a.page != pageRoll {
+		t.Error("a key left the page")
+	}
+}

@@ -180,8 +180,8 @@ func TestEscThenALetterIsNoShortcut(t *testing.T) {
 	if a.ed.Text() == before {
 		t.Error("the r after Esc should be typed into the editor")
 	}
-	press(a, altKey('r'), rk('2'))
+	press(a, altKey('r'), rk('3'))
 	if a.side != sideMixer {
-		t.Error("Alt+r 2 should show the Mixer")
+		t.Error("Alt+r 3 should show the Mixer")
 	}
 }

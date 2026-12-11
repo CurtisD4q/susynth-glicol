@@ -213,6 +213,8 @@ func (a *App) drawView(v *viewer, w, h int) viewMsg {
 		if n := len(snap.Tracks); n > 0 {
 			m.Info = fmt.Sprintf("%d playing", n)
 		}
+	case "roll":
+		a.drawRoll(f, 0, 0, w, h, snap)
 	case "mixer":
 		// the Mixer page in the main window keeps its own cursor and layout
 		a.withState(&v.ps, func() {

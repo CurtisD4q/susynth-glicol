@@ -6,7 +6,7 @@ import (
 )
 
 // The pane beside the code on the Play page shows one tool at a time:
-// Tracks, the Mixer, the log or Sounds. Alt+r
+// Tracks, the piano roll, the Mixer, the log or Sounds. Alt+r
 // then a number chooses one (the first four are numbered as Alt+v's
 // windows), and Alt+r then + or - steps through them. Alt+c gives the
 // pane the keys, for the tools that take them, and Esc gives them back.
@@ -25,6 +25,7 @@ type sideTool struct {
 // sideTools are the tools in the order of Alt+r's numbers.
 var sideTools = []sideTool{
 	{sideTracks, "Tracks", true},
+	{sideRoll, "Piano roll", false},
 	{sideMixer, "Mixer", true},
 	{sideLog, "Log", false},
 	{sideSounds, "Sounds", true},

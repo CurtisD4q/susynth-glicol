@@ -32,6 +32,7 @@ usage:
   susynth-glicol [flags] [set.glicol]       open the live editor
   susynth-glicol render [flags] set.glicol  render a set to a WAV file, no sound device needed
   susynth-glicol check set.glicol           report what Glicol would refuse
+  susynth-glicol midi [flags] set.glicol    write the notes a set's seqs play to a MIDI file
   susynth-glicol soak [flags] set.glicol    play a set live for a while and report how safely:
                                             render time against the time it had, dropouts
   susynth-glicol samples                    list the sample banks found in the samples folder
@@ -89,6 +90,8 @@ func main() {
 			os.Exit(linkWatch(args[1:]))
 		case "render":
 			os.Exit(render(args[1:]))
+		case "midi":
+			os.Exit(exportMIDI(args[1:]))
 		case "soak":
 			os.Exit(soak(os.Args[2:]))
 		case "check":
@@ -267,6 +270,58 @@ func render(args []string) int {
 			fmt.Fprintf(os.Stderr, "susynth-glicol: %s did not line up with the full mix; it may not add up to it exactly\n", file)
 		}
 	}
+	return 0
+}
+
+// exportMIDI writes the notes a set's seqs play to a Standard MIDI File:
+// one track per chain.
+func exportMIDI(args []string) int {
+	fs := flag.NewFlagSet("midi", flag.ExitOnError)
+	out := fs.String("o", "", "output .mid")
+	secs := fs.Float64("seconds", 30, "seconds to export")
+	fs.Parse(args)
+	if fs.NArg() != 1 || *secs <= 0 || *secs > 3600 {
+		fmt.Fprint(os.Stderr, usage)
+		return 2
+	}
+	in := fs.Arg(0)
+	code, ok := readSet(in)
+	if !ok {
+		return 1
+	}
+	e := engine.New()
+	played, order, ns, err := live.Collect(e, paths.CacheDir(), code, *secs)
+	if printNotes(in, ns) > 0 || err != nil {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		}
+		return 1
+	}
+	bpm := e.BPM()
+	notes, names, skipped := midi.FromPlayed(played, bpm, order)
+	if len(notes) == 0 {
+		fmt.Fprintln(os.Stderr, "susynth-glicol: nothing to export: no seq plays a synth, a drum or a drum sample")
+		return 1
+	}
+	if *out == "" {
+		*out = in[:len(in)-len(filepath.Ext(in))] + ".mid"
+	}
+	f, err := os.Create(paths.Expand(*out))
+	if err == nil {
+		err = midi.WriteSMF(f, bpm, names, notes)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		return 1
+	}
+	fmt.Printf("wrote %s (%d notes, %.0fs, %.0f bpm)", *out, len(notes), *secs, bpm)
+	if skipped > 0 {
+		fmt.Printf(", %d sample hit(s) skipped", skipped)
+	}
+	fmt.Println()
 	return 0
 }
 

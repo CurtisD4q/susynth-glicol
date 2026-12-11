@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/susynth/susynth-glicol/internal/engine"
 	"github.com/susynth/susynth-glicol/internal/glicol"
 	"github.com/susynth/susynth-glicol/internal/glicolvm"
 )
@@ -37,7 +38,11 @@ type feed struct {
 
 	names []string
 	bufs  [][]float32
-	pad   [][]float32 // the chains of a block Glicol starts part-way through
+	notes []engine.ChainNote // the notes that start in the last Chains' frames
+	// record, when set, is given each block's notes and the sample the
+	// block starts on (a render that collects them)
+	record func(at int64, notes []engine.ChainNote)
+	pad    [][]float32 // the chains of a block Glicol starts part-way through
 }
 
 func (f *feed) setVM(vm *glicolvm.VM) {
@@ -129,6 +134,7 @@ func (f *feed) takeTiming() Timing {
 func (f *feed) Chains(at int64, n int) ([]string, [][]float32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.notes = f.notes[:0]
 	if f.vm == nil || !f.on || f.startAt >= at+int64(n) {
 		return nil, nil
 	}
@@ -163,6 +169,12 @@ func (f *feed) Chains(at int64, n int) ([]string, [][]float32) {
 		f.silenced += nn - f.seen
 		f.seen = nn
 	}
+	for _, nt := range f.vm.Notes() {
+		f.notes = append(f.notes, engine.ChainNote{Chain: nt.Chain, Frame: lead + nt.Frame, Note: nt.Note, Voice: nt.Voice, Length: nt.Length})
+	}
+	if f.record != nil && len(f.notes) > 0 {
+		f.record(at, f.notes)
+	}
 	// Glicol gives the chains by name; the tracks follow the code.
 	f.names, f.bufs = f.names[:0], f.bufs[:0]
 	for _, want := range f.order {
@@ -176,6 +188,14 @@ func (f *feed) Chains(at int64, n int) ([]string, [][]float32) {
 		}
 	}
 	return f.names, f.bufs
+}
+
+// Notes is engine.NoteFeed: the notes that start in the frames the last
+// Chains call gave. The engine calls it straight after Chains.
+func (f *feed) Notes() []engine.ChainNote {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.notes
 }
 
 // padFront moves each chain's sound lead frames later in a block of n,

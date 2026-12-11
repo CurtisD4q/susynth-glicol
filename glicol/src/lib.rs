@@ -12,7 +12,10 @@
 //! All calls come from one thread.
 
 use glicol::{Engine, EngineError};
+use glicol_parser::{get_ast, GlicolAst};
+use glicol_synth::GlicolPara;
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 /// Frames in one block. Glicol renders whole blocks only.
 pub const BLOCK: usize = 128;
@@ -27,6 +30,12 @@ struct Host {
     chains: Vec<String>,
     names: Vec<u8>,
     taps: Vec<f32>,
+    // The code `main` will take with the next change, read for its notes.
+    next_ast: Option<GlicolAst>,
+    // Every seq whose notes are played, and the notes of the last block.
+    seqs: Vec<SeqTap>,
+    voices: Vec<u8>,
+    notes: Vec<f32>,
     changed: bool,
     generation: u32,
     sr: u32,
@@ -45,6 +54,10 @@ impl Host {
             chains: Vec::new(),
             names: Vec::new(),
             taps: Vec::new(),
+            next_ast: None,
+            seqs: Vec::new(),
+            voices: Vec::new(),
+            notes: Vec::new(),
             changed: false,
             generation: 0,
             sr: 44100,
@@ -58,6 +71,98 @@ impl Host {
         h.scratch.livecoding = false;
         h
     }
+}
+
+/// A `seq` that plays something: where it is in the graph, what plays its
+/// notes (the node after it) and which heard chains its notes are heard in.
+struct SeqTap {
+    node: petgraph::graph::NodeIndex,
+    owners: Vec<u32>,
+}
+
+/// Nodes that turn a seq's notes into sound. A seq followed by anything
+/// else (or by nothing) is steering something, not playing notes.
+const VOICES: &[&str] = &["sawsynth", "squsynth", "trisynth", "sp", "bd", "sn", "hh", "psampler"];
+
+/// The chains each chain uses (`~name` anywhere in its nodes).
+fn uses(paras: &[Vec<GlicolPara>]) -> Vec<String> {
+    fn walk(p: &GlicolPara, out: &mut Vec<String>) {
+        match p {
+            GlicolPara::Reference(r) => out.push(r.clone()),
+            GlicolPara::Sequence(v) => v.iter().for_each(|(_, p)| walk(p, out)),
+            GlicolPara::Pattern(v, _) | GlicolPara::Event(v) => v.iter().for_each(|(p, _)| walk(p, out)),
+            GlicolPara::Points(v) => v.iter().for_each(|(a, b)| {
+                walk(a, out);
+                walk(b, out)
+            }),
+            GlicolPara::Time(v) => v.iter().for_each(|p| walk(p, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    paras.iter().flatten().for_each(|p| walk(p, &mut out));
+    out
+}
+
+/// Finds the seqs that play notes in `ast`, as `main` has laid it out, and
+/// the heard chains (`chains`, in order) each one is heard in. Also returns
+/// each seq's voice, one a line: the node that plays it, and for `sp` the
+/// sample (`sp:808bd`).
+fn find_seqs(ast: &GlicolAst, main: &Engine<BLOCK>, chains: &[String]) -> (Vec<SeqTap>, Vec<u8>) {
+    let refs: HashMap<&str, Vec<String>> = ast.iter().map(|(k, (_, p))| (k.as_str(), uses(p))).collect();
+    // every chain each heard chain reaches
+    let reach: Vec<HashSet<&str>> = chains
+        .iter()
+        .map(|c| {
+            let mut seen = HashSet::new();
+            let mut todo = vec![c.as_str()];
+            while let Some(x) = todo.pop() {
+                if seen.insert(x) {
+                    if let Some(r) = refs.get(x) {
+                        todo.extend(r.iter().map(|s| s.as_str()));
+                    }
+                }
+            }
+            seen
+        })
+        .collect();
+    let mut keys: Vec<&String> = ast.keys().collect();
+    keys.sort();
+    let (mut seqs, mut voices) = (Vec::new(), Vec::<String>::new());
+    for key in keys {
+        let (names, paras) = &ast[key];
+        let Some(nodes) = main.index_info.get(key) else { continue };
+        if nodes.len() != names.len() {
+            continue; // laid out in a way this does not follow
+        }
+        for (i, name) in names.iter().enumerate() {
+            let Some(next) = names.get(i + 1) else { continue };
+            if name != "seq" || !VOICES.contains(&next.as_str()) {
+                continue;
+            }
+            let owners: Vec<u32> = (0..chains.len() as u32)
+                .filter(|&c| reach[c as usize].contains(key.as_str()))
+                .collect();
+            if owners.is_empty() {
+                continue;
+            }
+            let mut voice = next.clone();
+            if next == "sp" {
+                if let Some(GlicolPara::SampleSymbol(s)) = paras[i + 1].first() {
+                    voice = format!("sp:{}", s.trim_start_matches('\\'));
+                }
+            }
+            // a synth's attack and decay: how long its notes last
+            if let [GlicolPara::Number(a), GlicolPara::Number(d), ..] = paras[i + 1].as_slice() {
+                if next.ends_with("synth") {
+                    voice = format!("{voice}\t{}", a + d);
+                }
+            }
+            seqs.push(SeqTap { node: nodes[i], owners });
+            voices.push(voice);
+        }
+    }
+    (seqs, voices.join("\n").into_bytes())
 }
 
 thread_local! {
@@ -206,6 +311,7 @@ pub unsafe extern "C" fn gl_update(ptr: *const u8, len: usize) -> u32 {
             return h.err.len() as u32;
         }
         h.main.update_with_code(code);
+        h.next_ast = get_ast(code).ok();
         h.changed = true;
         0
     })
@@ -253,7 +359,25 @@ pub extern "C" fn gl_process() -> *const f32 {
             h.chains.sort();
             h.names = h.chains.join("\n").into_bytes();
             h.taps.resize(h.chains.len() * BLOCK * 2, 0.0);
+            if let Some(ast) = h.next_ast.take() {
+                (h.seqs, h.voices) = find_seqs(&ast, &h.main, &h.chains);
+            }
             h.generation = h.generation.wrapping_add(1);
+        }
+        // A seq marks each note it plays with one sample that is not 0:
+        // 2^((note-60)/12), where its voice starts the note.
+        h.notes.clear();
+        for (s, seq) in h.seqs.iter().enumerate() {
+            let Some(data) = h.main.context.graph.node_weight(seq.node) else { continue };
+            let Some(buf) = data.buffers.first() else { continue };
+            for (i, &v) in buf.iter().enumerate().take(BLOCK) {
+                if v > 0.0 && v.is_finite() {
+                    let note = 60.0 + 12.0 * v.log2();
+                    for &c in &seq.owners {
+                        h.notes.extend_from_slice(&[c as f32, i as f32, note, s as f32]);
+                    }
+                }
+            }
         }
         for (c, name) in h.chains.iter().enumerate() {
             let tap = &mut h.taps[c * BLOCK * 2..(c + 1) * BLOCK * 2];
@@ -305,6 +429,38 @@ pub extern "C" fn gl_chain_names_len() -> u32 {
 #[no_mangle]
 pub extern "C" fn gl_taps() -> *const f32 {
     with(|h| h.taps.as_ptr())
+}
+
+/// How many notes the last block started (each one heard chain's: a seq
+/// heard in two chains gives two). They are at `gl_notes`.
+#[no_mangle]
+pub extern "C" fn gl_note_count() -> u32 {
+    with(|h| (h.notes.len() / 4) as u32)
+}
+
+/// The last block's notes, four numbers each: the heard chain (its place
+/// in `gl_chain_names`), the frame in the block it starts on, the MIDI note
+/// (it may have a fraction) and the seq that played it (its line in
+/// `gl_voices`).
+#[no_mangle]
+pub extern "C" fn gl_notes() -> *const f32 {
+    with(|h| h.notes.as_ptr())
+}
+
+/// What plays each seq's notes, one a line, in the order `gl_notes`
+/// counts them: the node after the seq (`sawsynth`, `bd`…), and for `sp`
+/// the sample too (`sp:808bd`). A synth's line also has, after a tab, how
+/// long its notes sound in seconds (its attack and decay). Read again when
+/// `gl_generation` changes.
+#[no_mangle]
+pub extern "C" fn gl_voices() -> *const u8 {
+    with(|h| h.voices.as_ptr())
+}
+
+/// The length of `gl_voices` in bytes.
+#[no_mangle]
+pub extern "C" fn gl_voices_len() -> u32 {
+    with(|h| h.voices.len() as u32)
 }
 
 /// Adds a sample that `sp` can play by name (`sp \name`). `data` holds
@@ -537,5 +693,37 @@ mod tests {
         assert_eq!(peak(&render(2)), 0.0);
         update("o: seq 60 >> sp \\click").unwrap();
         assert!(peak(&render(2)) > 0.1);
+    }
+
+    fn notes() -> Vec<[f32; 4]> {
+        let n = gl_note_count() as usize;
+        let v = unsafe { std::slice::from_raw_parts(gl_notes(), n * 4) };
+        v.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()
+    }
+
+    fn voices() -> String {
+        let v = unsafe { std::slice::from_raw_parts(gl_voices(), gl_voices_len() as usize) };
+        String::from_utf8(v.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn the_notes_come_out_with_their_chains() {
+        gl_init(44100, 120.0, 42);
+        update("~mel: seq 60 _ 67 _ >> sawsynth 0.01 0.1\nlead: mix ~mel >> mul 0.5\nbd: seq 60 _ _ 60 >> bd 0.2\n~lfo: seq 50 >> mul 0.1\nb: sin 100 >> mul ~lfo").unwrap();
+        // one bar at 120 bpm: 2 s
+        let mut got = Vec::new();
+        for b in 0..(88200 / BLOCK) {
+            gl_process();
+            for n in notes() {
+                got.push((n[0] as u32, b * BLOCK + n[1] as usize, (n[2] * 100.0).round() / 100.0, n[3] as usize));
+            }
+        }
+        // heard chains in order: b, bd, lead; voices sorted by chain: bd, ~mel
+        assert_eq!(voices(), "bd\nsawsynth\t0.11");
+        let lead: Vec<_> = got.iter().filter(|n| n.0 == 2).map(|n| (n.1, n.2)).collect();
+        assert_eq!(lead, vec![(0, 60.0), (44100, 67.0)]);
+        let bd: Vec<_> = got.iter().filter(|n| n.0 == 1).map(|n| n.1).collect();
+        assert_eq!(bd, vec![0, 66150]);
+        assert!(got.iter().all(|n| n.0 != 0), "the lfo's seq is not notes");
     }
 }

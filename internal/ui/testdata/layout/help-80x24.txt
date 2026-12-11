@@ -1,20 +1,20 @@
   keys  ↑↓ PgUp PgDn scroll · Tab: Layout          layout  ● Tracks is shown
    PAGES                                       █ │   BESIDE THE CODE
    m                      the pages            █ │     Tracks        ● Alt+r…
-   pop-up, in the middle of the screen: ↑↓       │     Mixer          Alt+r 2
-   choose, Enter open, m or Esc close            │     Log            Alt+r 3
-   In the editor on Play, m types the            │     Sounds         Alt+r 4
-   letter: press Alt+m there.                    │     Code only      Alt+r 0
-   Alt+f  /  Alt+b        next / previous        │
-   page                                          │   A NEW WINDOW
-   Esc                    from any page,         │     Tracks         Alt+v 1
-   back to Play                                  │     Mixer          Alt+v 2
-   Shortcuts are Alt+key: hold Alt and           │     Log            Alt+v 3
-   press the key (on a Mac, set Option to        │   a window takes its
-   act as Meta).                                 │   page's keys; q
-   KEYS ON EACH PAGE                             │   closes it
-   Sets                   ↑↓ select ·            │
-   Enter load · n new · d delete (asks           │
+   pop-up, in the middle of the screen: ↑↓       │     Piano roll     Alt+r 2
+   choose, Enter open, m or Esc close            │     Mixer          Alt+r 3
+   In the editor on Play, m types the            │     Log            Alt+r 4
+   letter: press Alt+m there.                    │     Sounds         Alt+r 5
+   Alt+f  /  Alt+b        next / previous        │     Code only      Alt+r 0
+   page                                          │
+   Esc                    from any page,         │   A NEW WINDOW
+   back to Play                                  │     Tracks         Alt+v 1
+   Shortcuts are Alt+key: hold Alt and           │     Piano roll     Alt+v 2
+   press the key (on a Mac, set Option to        │     Mixer          Alt+v 3
+   act as Meta).                                 │     Log            Alt+v 4
+   KEYS ON EACH PAGE                             │   a window takes its
+   Sets                   ↑↓ select ·            │   page's keys; q
+   Enter load · n new · d delete (asks           │   closes it
    first)                                        │
    Recordings             ↑↓ select ·            │
    Enter show the path · d delete (asks          │

@@ -1,19 +1,19 @@
   keys  ↑↓ PgUp PgDn scroll · Tab: Layout                                 layout  ● Tracks is shown
    PAGES                                                              █ │   BESIDE THE CODE
    m                      the pages pop-up, in the middle of the      █ │     Tracks              ● Alt+r 1
-   screen: ↑↓ choose, Enter open, m or Esc close                      █ │     Mixer                 Alt+r 2
-   In the editor on Play, m types the letter: press Alt+m there.      █ │     Log                   Alt+r 3
-   Alt+f  /  Alt+b        next / previous page                        █ │     Sounds                Alt+r 4
-   Esc                    from any page, back to Play                 █ │     Code only             Alt+r 0
-   Shortcuts are Alt+key: hold Alt and press the key (on a Mac,         │
-   set Option to act as Meta).                                          │   A NEW WINDOW
-   KEYS ON EACH PAGE                                                    │     Tracks                Alt+v 1
-   Sets                   ↑↓ select · Enter load · n new · d            │     Mixer                 Alt+v 2
-   delete (asks first)                                                  │     Log                   Alt+v 3
-   Recordings             ↑↓ select · Enter show the path · d           │   a window takes its page's
-   delete (asks first)                                                  │   keys; q closes it
-   Sounds                 ↑↓ select · ←→ fold a group · Enter or        │
-   i insert the example at the end of the set                           │
+   screen: ↑↓ choose, Enter open, m or Esc close                      █ │     Piano roll            Alt+r 2
+   In the editor on Play, m types the letter: press Alt+m there.      █ │     Mixer                 Alt+r 3
+   Alt+f  /  Alt+b        next / previous page                        █ │     Log                   Alt+r 4
+   Esc                    from any page, back to Play                 █ │     Sounds                Alt+r 5
+   Shortcuts are Alt+key: hold Alt and press the key (on a Mac,         │     Code only             Alt+r 0
+   set Option to act as Meta).                                          │
+   KEYS ON EACH PAGE                                                    │   A NEW WINDOW
+   Sets                   ↑↓ select · Enter load · n new · d            │     Tracks                Alt+v 1
+   delete (asks first)                                                  │     Piano roll            Alt+v 2
+   Recordings             ↑↓ select · Enter show the path · d           │     Mixer                 Alt+v 3
+   delete (asks first)                                                  │     Log                   Alt+v 4
+   Sounds                 ↑↓ select · ←→ fold a group · Enter or        │   a window takes its page's
+   i insert the example at the end of the set                           │   keys; q closes it
    Settings               ↑↓ select · ←→ change · Enter edit or         │
    reload where it says so                                              │
    Help                   ↑↓ PgUp PgDn scroll · Tab the Layout          │
@@ -24,9 +24,9 @@
    Tracks                 ↑↓ choose a track · ←→ its level · u          │
    mute · s solo · , . filter · 0 back to 100% · k silence ·            │
    Enter: its chain on Play                                             │
+   Piano roll             the notes each chain's seq plays, as          │
+   they play; nothing to press but ^P ^G ^R                             │
    every page but Play    m the pages · ^Q quit                         │
    Tracks pane (Alt+c)    ↑↓ choose a track · ←→ its level · u          │
-   mute · s solo · , . filter · k silence · Enter go to its chain       │
-   · Esc back to the editor                                             │
   help  night-drive •  ▶ 60 bpm  bar 1 ●○○○  rec off                                                no audio
 

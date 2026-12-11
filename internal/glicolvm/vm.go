@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -51,7 +52,7 @@ type VM struct {
 
 	alloc, free, update, errPtr, process, setBPM, addSample    api.Function
 	clear, waitBar, generation, chainCount, namesPtr, namesLen api.Function
-	tapsPtr                                                    api.Function
+	tapsPtr, noteCount, notesPtr, voicesPtr, voicesLen         api.Function
 
 	block int // frames in one of Glicol's blocks
 
@@ -68,7 +69,39 @@ type VM struct {
 	out    [][]float32 // Chains' buffers, kept between calls
 	outFor []string
 
+	// The notes of the last block (frame in it, chain, note, seq), what
+	// plays each seq, and the notes the last Chains call took.
+	blockNotes []blockNote
+	voices     []voice
+	notesOut   []Note
+
 	notNumbers int64
+}
+
+// Note is one note a seq played: which heard chain it is heard in, the
+// frame it starts on (counted from the start of the last Chains call), the
+// MIDI note (it may have a fraction) and what plays it: the node after the
+// seq (sawsynth, squsynth, trisynth, bd, sn, hh, psampler), or sp:NAME for a
+// sample.
+type Note struct {
+	Chain string
+	Frame int
+	Note  float64
+	Voice string
+	// Length is how long a synth's note sounds, in seconds (its attack and
+	// decay); 0 when it is not known.
+	Length float64
+}
+
+// voice is what plays a seq's notes.
+type voice struct {
+	name   string
+	length float64
+}
+
+type blockNote struct {
+	frame, chain, seq int
+	note              float64
 }
 
 // Options are what an engine starts with.
@@ -115,7 +148,8 @@ func New(ctx context.Context, o Options) (*VM, error) {
 		"gl_process": &v.process, "gl_set_bpm": &v.setBPM, "gl_add_sample": &v.addSample,
 		"gl_clear": &v.clear, "gl_wait_for_bar": &v.waitBar, "gl_generation": &v.generation,
 		"gl_chain_count": &v.chainCount, "gl_chain_names": &v.namesPtr, "gl_chain_names_len": &v.namesLen,
-		"gl_taps": &v.tapsPtr,
+		"gl_taps": &v.tapsPtr, "gl_note_count": &v.noteCount, "gl_notes": &v.notesPtr,
+		"gl_voices": &v.voicesPtr, "gl_voices_len": &v.voicesLen,
 	} {
 		if *f = mod.ExportedFunction(name); *f == nil {
 			rt.Close(ctx)
@@ -271,6 +305,9 @@ func (v *VM) next() error {
 			return err
 		}
 	}
+	if err := v.readNotes(); err != nil {
+		return err
+	}
 	if len(v.names) > 0 {
 		p, err := v.tapsPtr.Call(v.ctx)
 		if err != nil {
@@ -286,7 +323,30 @@ func (v *VM) next() error {
 	return nil
 }
 
-// readNames reads which chains are heard.
+// readNotes reads the notes the last block started.
+func (v *VM) readNotes() error {
+	v.blockNotes = v.blockNotes[:0]
+	r, err := v.noteCount.Call(v.ctx)
+	if err != nil || r[0] == 0 {
+		return err
+	}
+	n := int(r[0])
+	p, err := v.notesPtr.Call(v.ctx)
+	if err != nil {
+		return err
+	}
+	raw := make([]float32, 4*n)
+	if err := v.floats(raw, uint32(p[0])); err != nil {
+		return err
+	}
+	for i := range n {
+		q := raw[4*i : 4*i+4]
+		v.blockNotes = append(v.blockNotes, blockNote{chain: int(q[0]), frame: int(q[1]), note: float64(q[2]), seq: int(q[3])})
+	}
+	return nil
+}
+
+// readNames reads which chains are heard, and what plays each seq.
 func (v *VM) readNames() error {
 	n, err := v.namesLen.Call(v.ctx)
 	if err != nil {
@@ -303,6 +363,24 @@ func (v *VM) readNames() error {
 			return errors.New("glicol engine gave no chain names")
 		}
 		v.names = strings.Split(string(b), "\n")
+	}
+	v.voices = v.voices[:0]
+	if n, err := v.voicesLen.Call(v.ctx); err != nil {
+		return err
+	} else if n[0] > 0 {
+		p, err := v.voicesPtr.Call(v.ctx)
+		if err != nil {
+			return err
+		}
+		b, ok := v.mod.Memory().Read(uint32(p[0]), uint32(n[0]))
+		if !ok {
+			return errors.New("glicol engine gave no voices")
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			name, length, _ := strings.Cut(line, "\t")
+			l, _ := strconv.ParseFloat(length, 64)
+			v.voices = append(v.voices, voice{name, l})
+		}
 	}
 	for len(v.taps) < len(v.names) {
 		v.taps = append(v.taps, make([]float32, 2*v.block))
@@ -351,6 +429,7 @@ func (v *VM) Chains(n int) (names []string, bufs [][]float32, err error) {
 		clear(v.out[k])
 		return v.out[k]
 	}
+	v.notesOut = v.notesOut[:0]
 	for at := 0; at < n; {
 		if !v.have || v.pos == v.block {
 			if err := v.next(); err != nil {
@@ -361,10 +440,24 @@ func (v *VM) Chains(n int) (names []string, bufs [][]float32, err error) {
 		for c, name := range v.names {
 			copy(slot(name)[2*at:2*(at+take)], v.taps[c][2*v.pos:])
 		}
+		for _, b := range v.blockNotes {
+			if b.frame >= v.pos && b.frame < v.pos+take && b.chain < len(v.names) {
+				nt := Note{Chain: v.names[b.chain], Frame: at + b.frame - v.pos, Note: b.note}
+				if b.seq < len(v.voices) {
+					nt.Voice, nt.Length = v.voices[b.seq].name, v.voices[b.seq].length
+				}
+				v.notesOut = append(v.notesOut, nt)
+			}
+		}
 		at, v.pos = at+take, v.pos+take
 	}
+	slices.SortStableFunc(v.notesOut, func(a, b Note) int { return a.Frame - b.Frame })
 	return v.outFor, v.out[:len(v.outFor)], nil
 }
+
+// Notes are the notes that start in the frames the last Chains call gave,
+// in the order they start. The slice is written again by the next call.
+func (v *VM) Notes() []Note { return v.notesOut }
 
 // Pending is how many frames of the last block have not been taken yet: a
 // change made now is heard no sooner than that many frames from now.

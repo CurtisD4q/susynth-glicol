@@ -52,6 +52,13 @@ straight from Glicol's engine.
 .BI check " set.glicol"
 Say what Glicol would refuse, and exit 1 if anything.
 .TP
+.BI midi " set.glicol"
+Write the notes the set's
+.B seq
+nodes play to a Standard MIDI File: one track for each chain heard. Drums
+.RB ( bd ", " sn ", " hh ,
+and samples named for a drum) go to the drum channel, as General MIDI has them.
+.TP
 .BI soak " set.glicol"
 Play a set live for a while, as the editor would, and report how safely: how long
 each block took against the time it had, dropouts, how long Glicol took, and
@@ -77,6 +84,7 @@ Watch the Link session on the network: its peers, tempo and beat.
 Show one page of a running susynth\-glicol in this window, to put it on another
 monitor:
 .BR tracks ,
+.BR roll " (the piano roll),"
 .B mixer
 or
 .BR log .
@@ -144,6 +152,14 @@ lined up with the full mix and under its limiter, so they add up to it.
 .B \-raw
 Glicol's own sound, straight from its engine: no mixer and no limiter, so louder
 than full scale is clipped.
+.SS midi
+.TP
+.BI \-o " FILE"
+The MIDI file to write (default: the set's name with
+.BR .mid ).
+.TP
+.BI \-seconds " N"
+How long to export (default 30).
 .SS soak
 .TP
 .BI \-seconds " N"
@@ -243,8 +259,8 @@ Save or load a set by name.
 .BR "Alt+u, Alt+s, Alt+k" " then a number"
 Mute, solo or silence that track.
 .TP
-.BR "Alt+r" " then 0 to 4"
-What is beside the code: Tracks, the Mixer, the log, Sounds, or nothing.
+.BR "Alt+r" " then 0 to 5"
+What is beside the code: Tracks, the piano roll, the Mixer, the log, Sounds, or nothing.
 .TP
 .B Alt+m
 The pages. The Help page has every key.
