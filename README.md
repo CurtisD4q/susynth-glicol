@@ -5,6 +5,8 @@ A terminal instrument for live-coding music in **[Glicol](https://glicol.org)**.
 Glicol's own engine put in: Glicol, written in Rust, compiled to WebAssembly and run by
 [wazero](https://github.com/tetratelabs/wazero) inside one standalone Go binary.
 
+**Install:** `curl -fsSL https://raw.githubusercontent.com/CurtisD4q/susynth-glicol/main/install.sh | sh` (Linux; there are macOS builds too, which are not tested; [more ways below](#install)).
+
 **Status: plays Glicol, live and to a file.** Ruby is gone. Each chain that is heard
 (`bass: saw 55`) is a track in the mixer, with its level, mute, solo, filter and meter, and
 a change is taken in at the next bar, as Glicol does it. The editor colours Glicol, says what
@@ -32,6 +34,31 @@ it is heard (Glicol 0.13.5 fails on `pan` with a number: use `pan ~p` with `~p: 
 And a sample that is not a number, which a note far out of range gives, is played as
 silence and counted.
 
+## Install
+
+```
+curl -fsSL https://raw.githubusercontent.com/CurtisD4q/susynth-glicol/main/install.sh | sh
+```
+
+That is all it takes: no Go, no Rust and no source checkout. It downloads the newest release for your machine (while there are only pre-releases, the newest pre-release) and puts `susynth-glicol` in `~/.local/bin`. If that folder is not on your PATH, the installer prints the line to add. Installing ends by compiling Glicol's engine for this computer, which takes a moment once, so the first launch starts at once. After that, run `susynth-glicol` from anywhere; `man susynth-glicol` has its manual.
+
+- **For everyone:** add `-s -- --system` after `sh` to install in `/usr/local`.
+- **A given release:** put `VERSION=1.0.0` before `sh`.
+- **On Windows:** unpack the `windows-amd64` archive and put `susynth-glicol.exe` in a folder on your PATH.
+
+Before installing anything, the script makes two checks. The checksum shows the download arrived whole. The build attestation shows the archive came out of this repository's release workflow. The second check needs the [GitHub CLI](https://cli.github.com), logged in; without it the script says so and goes by the checksum alone. Put `ATTEST=require` before `sh` to refuse the install unless both checks pass.
+
+You can also install by hand, which works on a machine with no internet:
+
+1. Download your machine's archive and `SHA256SUMS` from Releases, and carry them over.
+2. Run `sha256sum -c --ignore-missing SHA256SUMS`.
+3. Where the GitHub CLI is available, `gh attestation verify susynth-glicol-*.tar.gz --repo CurtisD4q/susynth-glicol --signer-repo CurtisD4q/pmin` checks who built it.
+4. Unpack it and run `./susynth-glicol install`. The download can be deleted afterwards.
+
+`susynth-glicol version` says which release you have. `susynth-glicol uninstall` removes the program and its manual page, and keeps your sets, recordings, samples and settings.
+
+susynth-glicol installs beside susynth without touching it: its own name, folders and settings.
+
 ## Plan
 
 1. **Scaffold** (done): susynth's code, renamed, building and tested.
@@ -45,7 +72,7 @@ silence and counted.
    first run starts on a Link session's bar line.
 6. **Release** and the pmin catalogue entry.
 
-## Build
+## Build from source
 
 ```sh
 make build    # needs Go 1.25; the libraries are vendored

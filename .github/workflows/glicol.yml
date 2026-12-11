@@ -7,6 +7,9 @@ name: glicol
 # can check it: the run prints its SHA-256.
 on:
   push:
+    # branches only: a tag points at code that was already built, and a
+    # commit cannot be pushed to it
+    branches: ["**"]
     paths: ["glicol/**", ".github/workflows/glicol.yml"]
   pull_request:
     paths: ["glicol/**", ".github/workflows/glicol.yml"]
@@ -38,14 +41,23 @@ jobs:
           path: |
             glicol.wasm.gz
             glicol.wasm.gz.sha256
-      # A push from here starts no other workflow, and touches nothing under
-      # glicol/, so it cannot start this one again.
+      # The wasm build is not byte-for-byte repeatable, so whether to commit
+      # is decided by the source, not the bytes: glicol.wasm.src records the
+      # Rust version and the git blobs of glicol/ that the embedded engine was
+      # built from. When they match, the engine is already current and nothing
+      # is committed (a change to this workflow alone does not rebuild it).
+      # A push from here touches nothing under glicol/, so it cannot start
+      # this workflow again.
       - if: github.event_name == 'push'
         run: |
+          src=$({ echo "rust $RUST"; git ls-files -s -- glicol; } | sha256sum | cut -d' ' -f1)
+          if [ "$src" = "$(cat internal/glicolvm/glicol.wasm.src 2>/dev/null)" ]; then
+            echo "glicol.wasm.gz is already built from this source ($src)"; exit 0
+          fi
           mkdir -p internal/glicolvm
           cp glicol.wasm.gz internal/glicolvm/glicol.wasm.gz
-          git add internal/glicolvm/glicol.wasm.gz
-          if git diff --cached --quiet; then echo "glicol.wasm.gz is unchanged"; exit 0; fi
+          echo "$src" > internal/glicolvm/glicol.wasm.src
+          git add internal/glicolvm/glicol.wasm.gz internal/glicolvm/glicol.wasm.src
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "glicol.wasm.gz built from ${GITHUB_SHA::7}"
           git push
