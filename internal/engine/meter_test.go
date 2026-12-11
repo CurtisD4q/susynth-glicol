@@ -4,7 +4,6 @@ import (
 	"math"
 	"testing"
 
-	"github.com/susynth/susynth-glicol/internal/plugin"
 	"github.com/susynth/susynth-glicol/internal/synth"
 )
 
@@ -90,44 +89,5 @@ func TestClipAndLimiterAreReported(t *testing.T) {
 	v = e.Snapshot()
 	if v.Tracks[0].Meter.Clip || v.LimiterGain != 1 {
 		t.Errorf("four seconds on: clip %v, limiter gain %v", v.Tracks[0].Meter.Clip, v.LimiterGain)
-	}
-}
-
-// A track that plays a plug-in says which, and how the plug-in is; its
-// with_fx effects are listed.
-func TestTrackViewNamesItsPlugin(t *testing.T) {
-	f := newFakeHost()
-	f.status["Dexed"] = plugin.Pending
-	e := New()
-	e.SetPlugins(f)
-	e.Play()
-	e.ThreadStarted("keys", true)
-	e.ThreadStarted("drums", true)
-	e.Schedule(plugHit(0, "keys", "Dexed", 60, 2000), hit(0, "drums", "bd"))
-	e.Render(480)
-	check := func(want plugin.Status) {
-		t.Helper()
-		for _, tv := range e.Snapshot().Tracks {
-			if tv.Name == "keys" && (tv.Plugin != "Dexed" || tv.PluginStatus != want) {
-				t.Errorf("keys: plug-in %q status %v, want Dexed %v", tv.Plugin, tv.PluginStatus, want)
-			}
-			if tv.Name == "drums" && tv.Plugin != "" {
-				t.Errorf("drums plays no plug-in, but says %q", tv.Plugin)
-			}
-		}
-	}
-	check(plugin.Pending)
-	f.status["Dexed"] = plugin.Ready
-	check(plugin.Ready)
-	// the loop goes back to a built-in synth: the tag goes
-	e.Schedule(hit(e.samples, "keys", "60"))
-	e.Render(480)
-	for _, tv := range e.Snapshot().Tracks {
-		if tv.Name == "keys" && tv.Plugin != "" {
-			t.Errorf("keys went back to a built-in synth but still says %q", tv.Plugin)
-		}
-	}
-	if DB(0, -60) != -60 || math.Abs(DB(0.5, -60)+6.02) > 0.01 {
-		t.Error("DB")
 	}
 }

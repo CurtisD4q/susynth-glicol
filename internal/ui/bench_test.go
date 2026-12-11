@@ -5,7 +5,6 @@ import "testing"
 // A frame of the Play page with six loops playing, as drawn 30 times a
 // second: the Tracks pane, and the piano roll.
 func BenchmarkFrameTracks(b *testing.B) { benchFrame(b, sideTracks) }
-func BenchmarkFrameRoll(b *testing.B)   { benchFrame(b, sideRoll) }
 
 func benchFrame(b *testing.B, side sidePane) {
 	a := layoutApp(&testing.T{}, "default", pagePlay)

@@ -19,7 +19,6 @@ import (
 
 	"github.com/susynth/susynth-glicol/internal/fpu"
 	"github.com/susynth/susynth-glicol/internal/journal"
-	"github.com/susynth/susynth-glicol/internal/plugin"
 	"github.com/susynth/susynth-glicol/internal/rt"
 	"github.com/susynth/susynth-glicol/internal/synth"
 )
@@ -61,10 +60,6 @@ type Hit struct {
 	Unit     *UnitOp      // a change to the effect units; it makes no sound
 	OSC      *OSCSend     // an OSC message for the outputs; it makes no sound
 	TrackCtl *TrackCtl    // a change to a track's level, filter or mute, from code
-	// Plugin makes the hit a note for a plug-in (plugins.go); PluginSet a
-	// change to a plug-in's parameters, which makes no sound.
-	Plugin    *PluginNote
-	PluginSet *PluginSet
 
 	// made ahead of time by Schedule, off the render thread (prepare.go)
 	voice   *Voice
@@ -167,7 +162,6 @@ type Engine struct {
 	vlen              []int
 	voiceJob, unitJob job
 	renderVoiceFn     func(int)
-	pluginBlockFn     func()
 	unitFn            func(int)
 	levelUnits        []*fxUnit // effects at one depth made on the cores
 	levelHere         []*fxUnit // and those made on the render's own thread
@@ -215,10 +209,7 @@ type Engine struct {
 	inBlock    []float32
 
 	// stems (stems.go)
-	plugins   plugin.Host    // third-party instruments, when set (plugins.go)
-	plugOffs  []plugOff      // their notes still held, and when each ends
-	plugParts []*plugPart    // where each one's sound goes
-	plugLast  map[int]string // by track: the plug-in it last asked for
+	plugLast map[int]string // by track: the plug-in it last asked for
 
 	only   string          // when set, only this track is heard
 	played []string        // tracks that have played a sound, in order
@@ -347,8 +338,6 @@ func (e *Engine) stopLocked() {
 	for _, v := range e.voices {
 		v.Kill()
 	}
-	e.pluginQuiet()
-	e.plugLast = nil
 	if len(e.outputs) > 0 {
 		e.emit(Event{Kind: KindStop, At: time.Now()})
 		e.emit(Event{Kind: KindPanic, At: time.Now()})
@@ -554,7 +543,6 @@ func (e *Engine) SilenceTrack(name string) bool {
 				v.Kill()
 			}
 		}
-		e.pluginRelease(t.id)
 	}
 	return true
 }
@@ -699,10 +687,6 @@ func (e *Engine) startHits(n int) {
 			e.trackCtl(*h.TrackCtl)
 			continue
 		}
-		if h.PluginSet != nil {
-			e.pluginSet(h)
-			continue
-		}
 		if h.OSC != nil {
 			if len(e.outputs) > 0 {
 				if at := e.wallAt(h.At); !at.IsZero() {
@@ -756,17 +740,6 @@ func (e *Engine) startHits(n int) {
 		}
 		if !e.internal {
 			continue
-		}
-		if h.Plugin != nil {
-			if e.plugLast == nil {
-				e.plugLast = map[int]string{}
-			}
-			e.plugLast[t.id] = h.Plugin.Name
-			if e.pluginNote(h, t, int(off)) {
-				continue
-			}
-		} else {
-			delete(e.plugLast, t.id)
 		}
 		v := h.voice
 		if v != nil {
@@ -900,9 +873,9 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 	e.renderN = n
 	e.voiceJob.shared = e.sharing()
 	if e.renderVoiceFn == nil {
-		e.renderVoiceFn, e.pluginBlockFn = e.renderVoice, func() { e.pluginBlock(e.renderN) }
+		e.renderVoiceFn = e.renderVoice
 	}
-	workPool.share(&e.voiceJob, len(e.voices), e.rtNow, e.pluginBlockFn, e.renderVoiceFn)
+	workPool.share(&e.voiceJob, len(e.voices), e.rtNow, nil, e.renderVoiceFn)
 	live := e.voices[:0]
 	for vi, v := range e.voices {
 		vb, made := e.vbufs[vi], e.vlen[vi]
@@ -948,47 +921,6 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		}
 	}
 	e.voices = live
-	for _, p := range e.plugParts {
-		if e.plugins == nil {
-			break
-		}
-		out := e.plugins.Out(p.name)
-		if len(out) < 2*n {
-			continue
-		}
-		gr := gains[p.track] // a track that is gone: silence
-		mb := metered[p.track]
-		dry := mix
-		if t := filtered[p.track]; t != nil {
-			dry = t.filter.buf
-		}
-		if u := e.unitFor(p.bus); u != nil {
-			dry = u.buf(n)
-		}
-		sends := e.sendBufs(p.sends, n)
-		if kb := keyed[p.track]; kb.buf != nil {
-			for i := 0; i < 2*n; i++ {
-				kb.buf[i] += out[i] * p.amp * kb.level
-			}
-		}
-		for i := 0; i < n; i++ {
-			g := gr.to
-			if gr.from != gr.to {
-				g = ramp(gr.from, gr.to, i)
-			}
-			g *= p.amp * 0.8
-			dry[i*2] += out[i*2] * g
-			dry[i*2+1] += out[i*2+1] * g
-			for _, s := range sends {
-				s.buf[i*2] += out[i*2] * g * s.level
-				s.buf[i*2+1] += out[i*2+1] * g * s.level
-			}
-			if mb != nil {
-				mb[i*2] += out[i*2] * g
-				mb[i*2+1] += out[i*2+1] * g
-			}
-		}
-	}
 	for c, name := range chainNames {
 		out, t := chainBufs[c], e.tracks[name]
 		if t == nil || len(out) < 2*n {
@@ -1108,15 +1040,10 @@ type TrackView struct {
 	Level float64
 	Meter Meter    // what it is sending to the mix
 	FX    []string // the with_fx effects it plays through, outermost first
-	// Plugin is the plug-in it plays, if any, and PluginStatus how that
-	// plug-in is (plugin.Ready, Pending while it loads or restarts, Failed
-	// when the stand-in synth plays for it).
-	Plugin       string
-	PluginStatus plugin.Status
-	Old          bool    // part of the old set after a mix (Name starts with OldPrefix)
-	Fade         float64 // the old set's fade level now, 1 = full
-	LPF          float64 // the track filter's cutoff in Hz, 0 = open
-	Steps        [StepCells]StepCell
+	Old   bool     // part of the old set after a mix (Name starts with OldPrefix)
+	Fade  float64  // the old set's fade level now, 1 = full
+	LPF   float64  // the track filter's cutoff in Hz, 0 = open
+	Steps [StepCells]StepCell
 }
 
 // View is a snapshot of the engine for the UI.
@@ -1177,16 +1104,8 @@ func (e *Engine) Snapshot() View {
 		for _, u := range e.units {
 			// a with_fx inside a loop makes its effect anew each pass, and
 			// the last pass's rings on: one name for them all
-			// a plug-in effect shows as the plug-in's name
-			if name := strings.TrimPrefix(u.name, plugUnitPrefix); u.track == t.name && !u.dead && !slices.Contains(tv.FX, name) {
+			if name := u.name; u.track == t.name && !u.dead && !slices.Contains(tv.FX, name) {
 				tv.FX = append(tv.FX, name)
-			}
-		}
-		if name := e.plugLast[t.id]; name != "" {
-			tv.Plugin = name
-			tv.PluginStatus = plugin.Failed
-			if e.plugins != nil {
-				tv.PluginStatus = e.plugins.Status(name)
 			}
 		}
 		for _, s := range t.hist {

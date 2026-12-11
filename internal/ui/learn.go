@@ -22,8 +22,8 @@ import (
 // MIDI arrives on its own goroutine; the messages are queued and acted on
 // between frames, so they never meet the pages half-drawn.
 
-// midiGot takes a message from a device: Ruby gets its cue at once, and a
-// control change is queued for what has been learnt.
+// midiGot takes a message from a device: a control change is queued for
+// what has been learnt.
 func (a *App) midiGot(port string, m midi.Message) {
 	if m.Kind == "" {
 		return
@@ -147,17 +147,6 @@ func (a *App) moveTarget(target string, v float64) {
 				a.eng.AdjustLevel(t.ID, v*1.25-t.Level)
 			}
 		}
-	case "plugin":
-		name, control, _ := strings.Cut(rest, "\x1f")
-		if a.plugs == nil {
-			return
-		}
-		for _, p := range a.plugs.Params(name) {
-			if p.Name == control {
-				a.setPlug(name, control, p.Min+v*(p.Max-p.Min))
-				a.plugTouched = true
-			}
-		}
 	}
 }
 
@@ -175,10 +164,4 @@ func (a *App) setMaster(set engine.MixerSet) {
 			a.eng.NoteMove("master", "mixer", k, num(v))
 		}
 	}
-}
-
-// setPlug changes a plug-in's control by hand, and notes the move.
-func (a *App) setPlug(name, control string, v float64) {
-	a.plugs.Set(name, control, v, 0)
-	a.eng.NoteMove("plugin:"+name, "set", control, num(v))
 }

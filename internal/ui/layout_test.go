@@ -2,7 +2,6 @@ package ui
 
 import (
 	"flag"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
-	"github.com/susynth/susynth-glicol/internal/plugin"
 	"github.com/susynth/susynth-glicol/internal/synth"
 )
 
@@ -40,7 +38,6 @@ func layoutApp(t *testing.T, theme string, p page) *App {
 	a := testApp()
 	a.th = themeByName(theme)
 	a.setName, a.dirty = "night-drive", true
-	a.setlist, a.live = []string{"night-drive", "opener", "gone-missing"}, 0
 	if p != pagePlay {
 		a.gotoPage(p)
 	}
@@ -197,41 +194,9 @@ func itoa(n int) string {
 	return string(b)
 }
 
-// deskHost is a plug-in host for pictures of the desk: each plug-in is in
-// the state its name says, and a ready one hums.
-type deskHost struct{ out []float32 }
-
-func (d *deskHost) Want(string)           {}
-func (d *deskHost) Preset(string, string) {}
-func (d *deskHost) Status(name string) plugin.Status {
-	switch name {
-	case "Dexed":
-		return plugin.Ready
-	case "Surge XT":
-		return plugin.Pending
-	}
-	return plugin.Failed
-}
-func (d *deskHost) Note(string, bool, int, float64, int) {}
-func (d *deskHost) Set(string, string, float64, int)     {}
-func (d *deskHost) Quiet()                               {}
-func (d *deskHost) Tick(n int) {
-	d.out = make([]float32, 2*n)
-	for i := range d.out {
-		d.out[i] = 0.3 * float32(math.Sin(float64(i/2)*0.05))
-	}
-}
-func (d *deskHost) Out(name string) []float32 {
-	if name == "Dexed" {
-		return d.out
-	}
-	return nil
-}
-
 // busyDesk puts a set on a's engine that shows every part of the Mixer.
 func busyDesk(a *App) {
 	e := a.eng
-	e.SetPlugins(&deskHost{})
 	for _, n := range []string{"hats", "keys", "lead", "pad"} {
 		e.ThreadStarted(n, true)
 	}
@@ -239,16 +204,11 @@ func busyDesk(a *App) {
 		return engine.Hit{At: 0, Track: track, Word: "a4", Gate: engine.SampleRate * 8,
 			Params: synth.Params{Wave: "saw", Note: note, Gain: gain, Attack: 0.01}}
 	}
-	plug := func(track, name string) engine.Hit {
-		h := tone(track, 60, 1)
-		h.Plugin = &engine.PluginNote{Name: name, Velocity: 0.8}
-		return h
-	}
 	var hs []engine.Hit
 	for i := 0; i < 6; i++ { // loud enough together to light the clip light and work the limiter
 		hs = append(hs, tone("drums", 45+float64(i), 4))
 	}
-	hs = append(hs, tone("bass", 33, 1.5), tone("hats", 80, 0.3), plug("keys", "Dexed"), plug("lead", "Surge XT"), plug("pad", "Vital"))
+	hs = append(hs, tone("bass", 33, 1.5), tone("hats", 80, 0.3), tone("keys", 60, 1), tone("lead", 67, 1), tone("pad", 55, 0.8))
 	e.Schedule(hs...)
 	e.Render(480)
 	ids := map[string]int{}

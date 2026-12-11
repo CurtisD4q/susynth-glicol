@@ -443,14 +443,15 @@ func TestMixerPage(t *testing.T) {
 	}
 }
 
-// The section keys reach the song, not the page keys: with no song playing
-// they say so, and the page stays where it was.
-func TestSectionKeysAreNotPageKeys(t *testing.T) {
-	for _, r := range []rune{'j', 'J', '}', '{', 'g', 'h'} {
+// The keys that were Sonic Pi's song sections do nothing now: the page
+// stays where it was, and nothing is typed into the code.
+func TestOldSectionKeysDoNothing(t *testing.T) {
+	for _, r := range []rune{'j', 'J', '}', '{', 'g', 'h', 'n', 'p', 'i', 'o', 'x', 'w'} {
 		a := testApp()
+		text := a.ed.Text()
 		a.handleKey(key{kind: kRune, r: r, alt: true})
-		if a.page != pagePlay || !strings.Contains(a.status, "no song is playing") {
-			t.Errorf("Esc %c: page %v, said %q", r, a.page, a.status)
+		if a.page != pagePlay || a.ed.Text() != text || a.prompt != nil {
+			t.Errorf("Alt+%c: page %v, prompt %v, code changed %v", r, a.page, a.prompt != nil, a.ed.Text() != text)
 		}
 	}
 }

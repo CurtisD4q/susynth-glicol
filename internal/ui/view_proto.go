@@ -36,10 +36,6 @@ type viewPage struct{ name, title string }
 // any case, with or without spaces or dashes ("piano-roll", "Piano roll").
 // "plugin:NAME" is plug-in NAME's own window.
 func viewPageNamed(s string) (viewPage, bool) {
-	if name, ok := strings.CutPrefix(s, plugViewPrefix); ok && strings.TrimSpace(name) != "" {
-		name = strings.TrimSpace(name)
-		return viewPage{plugViewPrefix + name, name}, true
-	}
 	norm := func(s string) string {
 		return strings.NewReplacer(" ", "", "-", "", "_", "").Replace(strings.ToLower(s))
 	}

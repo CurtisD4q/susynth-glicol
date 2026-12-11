@@ -115,30 +115,6 @@ func (a *App) withSideRows() (rows []soundRow) {
 	return rows
 }
 
-// Plug-ins in the pane: the set's plug-ins; Enter opens one's controls,
-// + changes one, ← goes back to the list.
-func TestPlugInsInThePane(t *testing.T) {
-	t.Skip("plug-ins are not in susynth-glicol: Glicol sends no notes")
-	a, _ := plugApp(t)
-	a.gotoPage(pagePlay)
-	press(a, altKey('r'), rk('6'), altKey('c'))
-	txt := sideText(a, 44, 24)
-	if !strings.Contains(txt, "in the set") {
-		t.Fatalf("the set's plug-ins in the pane:\n%s", txt)
-	}
-	press(a, key{kind: kEnter})
-	if a.sideps.plug == "" || a.ps.plug != "" {
-		t.Fatalf("Enter opens the controls in the pane only: pane %q, page %q", a.sideps.plug, a.ps.plug)
-	}
-	if txt := sideText(a, 44, 24); !strings.Contains(txt, a.sideps.plug+" · ") {
-		t.Errorf("its controls:\n%s", txt)
-	}
-	press(a, key{kind: kBackspace})
-	if a.sideps.plug != "" {
-		t.Error("Backspace goes back to the list")
-	}
-}
-
 // The Help page has the Layout rows (they were a page of their own) in a
 // pane beside the keys: the pane's tools, then the pages that open in a
 // window; it says which tool the pane shows, Tab is left to Mint to reach
@@ -162,7 +138,7 @@ func TestLayoutIsOnTheHelpPage(t *testing.T) {
 			t.Error("Layout is still a page")
 		}
 	}
-	if len(pageIcons) != int(allPages) {
+	if len(pageIcons) != int(numPages) {
 		t.Error("every page has an icon")
 	}
 	a.showSide(sideSounds)

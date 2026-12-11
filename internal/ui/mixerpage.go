@@ -7,7 +7,6 @@ import (
 
 	mint "github.com/CurtisD4q/min-kit"
 	"github.com/susynth/susynth-glicol/internal/engine"
-	"github.com/susynth/susynth-glicol/internal/plugin"
 )
 
 // The Mixer page is a mixing desk: a channel strip for every loop that is
@@ -231,35 +230,12 @@ func (a *App) meterStyle(db float64) style {
 	return a.th.GutterOK
 }
 
-// sourceTag is what makes a strip's sound, and for a plug-in how it is.
+// sourceTag is what makes a strip's sound: for a Glicol chain, Glicol.
 func (a *App) sourceTag(t engine.TrackView) (string, style) {
-	if t.Plugin == "" {
-		if src := soundName(t.Src); src != "" {
-			return src, a.th.Muted
-		}
-		return "—", a.th.Muted
+	if src := soundName(t.Src); src != "" {
+		return src, a.th.Muted
 	}
-	switch t.PluginStatus {
-	case plugin.Ready:
-		return "◆ " + t.Plugin, a.th.GutterOK
-	case plugin.Pending:
-		return "◌ " + t.Plugin, a.th.Pending
-	}
-	return "! " + t.Plugin, a.th.GutterErr // a built-in synth is standing in
-}
-
-// plugNote says in words how a strip's plug-in is, for the line under the
-// desk.
-func plugNote(t engine.TrackView) string {
-	switch {
-	case t.Plugin == "":
-		return ""
-	case t.PluginStatus == plugin.Ready:
-		return " · plays the plug-in " + t.Plugin
-	case t.PluginStatus == plugin.Pending:
-		return " · the plug-in " + t.Plugin + " is loading or restarting: its notes are skipped until it is ready"
-	}
-	return " · the plug-in " + t.Plugin + " would not load: :prophet plays in its place (see the Plug-ins page)"
+	return "—", a.th.Muted
 }
 
 // mixerKey is a key on the Mixer page.
@@ -631,9 +607,6 @@ func (a *App) mixerHint() string {
 	}
 	t := v.Tracks[a.ps.strip]
 	src, _ := a.sourceTag(t)
-	if t.Plugin != "" && !strings.HasPrefix(src, "◆") {
-		src += strings.TrimPrefix(plugNote(t), " · the plug-in "+t.Plugin) // loading, or a stand-in plays
-	}
 	fx := "no fx"
 	if len(t.FX) > 0 {
 		fx = strings.Join(t.FX, "›")

@@ -30,16 +30,9 @@ const (
 	pageMixer
 	pageTracks
 	numPages // the pages there are
-
-	// susynth's pages that play notes, which Glicol does not send. Their
-	// code stays for now; nothing opens them.
-	pagePerform
-	pagePlugins
-	pageRoll
-	allPages
 )
 
-var pageNames = [allPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Mixer", "Tracks", "", "Perform", "Plug-ins", "Piano roll"}
+var pageNames = [numPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Mixer", "Tracks"}
 
 // pageStep reports +1 or -1 for a next/previous page key, otherwise 0.
 // Alt+f / Alt+b (and Alt+f / Alt+b) are the pair to use: f and b are
@@ -360,16 +353,8 @@ func (a *App) sure(armed, name, question, again string) bool {
 func (a *App) pageKey(k key) {
 	armed := a.ps.armed
 	a.ps.armed = ""
-	if a.page == pagePlugins && a.ps.plug != "" {
-		a.plugKey(k) // Esc goes back from a plug-in's controls to the lists
-		return
-	}
 	if k.kind == kEsc {
 		a.gotoPage(pagePlay)
-		return
-	}
-	if a.page == pagePlugins {
-		a.plugKey(k)
 		return
 	}
 	isRune := func(r rune) bool { return k.kind == kRune && !k.alt && k.r == r }
@@ -382,8 +367,6 @@ func (a *App) pageKey(k key) {
 			if !a.statusErr {
 				a.gotoPage(pagePlay)
 			}
-		case isRune('a') && a.ps.sel < len(a.ps.sets):
-			a.addToSetlist(a.ps.sets[a.ps.sel].name)
 		case isRune('n'):
 			a.ed.SetText(starter)
 			a.lineSnap = a.ed.Lines()
@@ -445,27 +428,6 @@ func (a *App) pageKey(k key) {
 		a.tracksKeyOn(k, true)
 	case pageHelp:
 		a.ps.top = moveSel(a.ps.top, len(helpLines), k)
-	case pagePerform:
-		if a.ps.sel < 0 { // the cursor is on Now or Next
-			if isRune('d') || isRune('[') || isRune(']') {
-				a.say("move to a set in the list first", false)
-			}
-			return
-		}
-		a.ps.sel = moveSel(a.ps.sel, len(a.setlist), k)
-		switch {
-		case k.kind == kEnter:
-			a.goLive(a.ps.sel)
-		case isRune('i'):
-			a.mixIn(a.ps.sel)
-		case isRune('d') && a.ps.sel < len(a.setlist):
-			a.removeFromSetlist(a.ps.sel)
-			a.ps.sel = moveSel(a.ps.sel, len(a.setlist), key{})
-		case isRune('['):
-			a.ps.sel = a.moveInSetlist(a.ps.sel, -1)
-		case isRune(']'):
-			a.ps.sel = a.moveInSetlist(a.ps.sel, 1)
-		}
 	}
 }
 
@@ -581,15 +543,8 @@ func (a *App) pageInfo() string {
 		return "Glicol's nodes · Enter or i inserts the example · ←→ fold a group"
 	case pageSettings:
 		return "saved automatically"
-	case pagePerform:
-		return "set list · " + txt.Count(len(a.setlist), "set")
 	case pageMixer:
 		return "mixing desk"
-	case pagePlugins:
-		if a.plugs == nil {
-			return "not available here"
-		}
-		return fmt.Sprintf("%d in this set · %s installed", len(a.plugSetRows()), plugCount(a.plugs.Found()))
 	case pageHelp:
 		return "every key, and the Layout rows"
 	}

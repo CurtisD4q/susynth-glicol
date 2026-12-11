@@ -5,9 +5,9 @@
    4                                                     │ • · · ·  · · ◆ ·  · · · ·  · · · ·
    5   >> mul 0.3                                        │ 3 hats    ······ 100% MS not in code a4
    6 // the end                                          │ • · · ·  · · ◆ ·  · · · ·  · · · ·
-                                                         │ 4 keys    ████▎· 130% MS not in code ◆ …
+                                                         │ 4 keys    ███▊·· 130% MS not in code a4
                                                          │ • · · ·  · · ◆ ·  · · · ·  · · · ·
-                                                         │ 5 lead    ······ 100% MS not in code ◌ …
+                                                         │ 5 lead    ███▍·· 100% MS not in code a4
                                                          │ • · · ·  · · ◆ ·  · · · ·  · · · ·
                                                          │
   play  night-drive •  ▶ 60 bpm  bar 1 ○●○○  rec off                                      no audio

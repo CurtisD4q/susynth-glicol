@@ -65,12 +65,3 @@ func TestATracksWindowDoesNotDependOnThePage(t *testing.T) {
 		t.Errorf("on the Tracks page:\n%s\non Play:\n%s", onTracks, onPlay)
 	}
 }
-
-// A drum whose name is not ASCII is cut at a letter, not inside one.
-func TestRollLabelsCutAtALetter(t *testing.T) {
-	for _, l := range laneLabels([]string{"@sp.ñandú", "@sp.ñandú", "tom:4"}) {
-		if strings.ContainsRune(cutRunes(l, 2), '�') || strings.ContainsRune(l, '�') {
-			t.Errorf("label %q is cut inside a letter", l)
-		}
-	}
-}

@@ -26,7 +26,7 @@ import (
 // in any other Mint program; in the editor, where m is typed, it is Alt+m.
 
 // pageIcons are the pages' icons, in page order.
-var pageIcons = []string{"▶", "≡", "●", "♪", "⚙", "?", "▮", "▤", "", "◈", "◆", "▦"}
+var pageIcons = []string{"▶", "≡", "●", "♪", "⚙", "?", "▮", "▤"}
 
 // app is the Mint program: one page per item, no launch menu.
 func (a *App) app() *mint.App {
@@ -101,10 +101,7 @@ func (a *App) screen(p page) *mint.Screen {
 			case a.side == sideTracks:
 				a.paintTracks(p, a.eng.Snapshot(), a.sidePlace())
 				return
-			case a.side == sideRoll:
-				clearOfLine(p, func(q *mint.Paint) { a.paintRoll(q, a.eng.Snapshot()) })
-				return
-			case a.side == sideSounds, a.side == sidePlugins:
+			case a.side == sideSounds:
 				sideList(p, focused) // lists: room for the mark before the chosen row
 				return
 			}
@@ -126,8 +123,6 @@ func (a *App) screen(p page) *mint.Screen {
 		}
 	case pageMixer:
 		a.mixerScreen(s)
-	case pagePlugins:
-		a.plugScreen(s)
 	case pageTracks:
 		s.TopTitle = pageNames[p]
 		s.TopInfo = func() string {
@@ -138,10 +133,6 @@ func (a *App) screen(p page) *mint.Screen {
 			return fmt.Sprintf("%d playing · ↑↓ choose · ←→ level · u s , . k · Enter: its code", n)
 		}
 		s.Draw = func(p *mint.Paint, _ bool) { a.paintTracks(p, a.eng.Snapshot(), a.pagePlace()) }
-	case pageRoll:
-		s.TopTitle = pageNames[p]
-		s.TopInfo = func() string { return "the past to the left, now at the line" }
-		s.Draw = func(p *mint.Paint, _ bool) { a.paintRoll(p, a.eng.Snapshot()) }
 	default:
 		a.listScreen(s, p)
 	}
@@ -197,10 +188,6 @@ func (a *App) gotoPage(p page) {
 	if p == a.page {
 		return
 	}
-	if p >= numPages {
-		a.say(pageNames[p]+" is not in susynth-glicol: Glicol makes sound, not notes", false)
-		return
-	}
 	if a.ctx != nil {
 		a.ctx.Page(int(p))
 		return
@@ -218,12 +205,6 @@ func (a *App) grab(c *mint.Ctx, mk *mint.Key) bool {
 	// the pages
 	// (and the Tracks page: its arrows choose a track and move its level)
 	own := (a.page == pageMixer || a.page == pageTracks) && !(k.kind == kRune && k.r == 'm' && !k.alt)
-	if a.page == pagePlugins && !k.alt && (k.kind == kLeft || k.kind == kRight) {
-		own = true // → opens a plug-in's controls
-	}
-	if a.page == pagePlugins && a.ps.plug != "" && !a.ps.presets && !(k.kind == kRune && k.r == 'm' && !k.alt) {
-		own = true // a plug-in's controls are susynth's own drawing, as the Mixer is
-	}
 	if a.tap != nil {
 		own = true // the tap test takes every key: Space taps
 	}
@@ -244,9 +225,7 @@ func (a *App) grab(c *mint.Ctx, mk *mint.Key) bool {
 			return true
 		}
 	}
-	before := a.ps.sel
 	a.handleKey(k)
-	a.followMove(k, before)
 	if a.quit {
 		c.Quit()
 		if a.rec != nil {
@@ -254,14 +233,6 @@ func (a *App) grab(c *mint.Ctx, mk *mint.Key) bool {
 		}
 	}
 	return true
-}
-
-// followMove keeps Mint's cursor on a set that [ or ] moved up or down the
-// set list.
-func (a *App) followMove(k key, before int) {
-	if a.page == pagePerform && a.scr != nil && k.kind == kRune && !k.alt && (k.r == '[' || k.r == ']') && before >= 0 {
-		a.scr.MoveCursor(a.ps.sel - before)
-	}
 }
 
 // mintMoves reports whether Mint handles k on a list page: moving, folding,
@@ -291,10 +262,6 @@ func (a *App) poll(*mint.Screen) bool {
 	a.pollSeq()
 	a.pollViews()
 	a.pollTap()
-	if a.eng.FadeDone() {
-		a.seq.StopOld()
-		a.say("the old set has faded out and stopped", false)
-	}
 	return true
 }
 
@@ -358,24 +325,6 @@ func (a *App) badges() []mint.Badge {
 	if label := a.pendingLabel(); label != "" {
 		out = append(out, mint.Badge{Text: label, Kind: mint.BadgeWarn})
 	}
-	if a.seq != nil {
-		// the song: the section playing, and where it goes next if not on
-		if sg := a.seq.Song(); sg.Current != "" {
-			text, kind := "§ "+sg.Current, mint.BadgeInfo
-			switch {
-			case sg.Hold && (sg.Next == "" || sg.Next == sg.Current):
-				text, kind = text+" (held)", mint.BadgeWarn
-			case sg.Next != "":
-				text, kind = text+" → "+sg.Next, mint.BadgeWarn
-			}
-			out = append(out, mint.Badge{Text: text, Short: "§ " + sg.Current, Kind: kind})
-		}
-	}
-	if f := a.eng.Fading(); f >= 0 {
-		out = append(out, mint.Badge{Text: fmt.Sprintf("old set fading %d%%", int(f*100)), Kind: mint.BadgeWarn})
-	} else if a.eng.HasOld() {
-		out = append(out, mint.Badge{Text: "old set playing", Kind: mint.BadgeWarn})
-	}
 	if a.lnk != nil {
 		// Link: who else is there, and the wait for the session's bar line
 		st := a.lnk.State()
@@ -419,24 +368,12 @@ func (a *App) hints(p page) string {
 		return "↑↓ select   ⏎ insert   ←→ fold   m pages   ^Q quit"
 	case pageTracks:
 		return "↑↓ choose  ←→ level  u mute  s solo  , . filter  k silence  ⏎ chain  m pages"
-	case pageRoll:
-		return "^P play   ^G stop   ^R rec   m pages   ^Q quit"
 	case pageSettings:
 		return "↑↓ select   ←→ change   ⏎ edit   m pages   ^Q quit"
 	case pageMixer:
 		return "arrows move  u mute  s solo  , . filter  0 unity  l learn  Tab master"
-	case pagePlugins:
-		if a.ps.plug != "" {
-			if a.ps.presets {
-				return "↑↓ select  p play  ⏎ insert  s controls  / search  Esc back  ^Q quit"
-			}
-			return "←→ change  ⏎ type  Tab group  [ ] column  f fav  h play  t kind  Esc back"
-		}
-		return "⏎ add to a loop  → controls  w window  p play  / search  r rescan"
 	case pageHelp:
 		return "↑↓ PgUp PgDn scroll   Tab Layout   ⏎ show or open   m pages   ^Q quit"
-	case pagePerform:
-		return "⏎ go live   i mix in   Alt+n/p next/previous   [ ] move   d remove   m pages"
 	}
 	return transport
 }
@@ -535,16 +472,12 @@ func (a *App) drawEditorPane(f *frame, w, h int) (int, int) {
 func (a *App) drawSidePane(f *frame, w, h int) (int, int) {
 	v := a.eng.Snapshot()
 	switch a.side {
-	case sideRoll:
-		a.drawRoll(f, 0, 0, w, h, v)
 	case sideLog:
 		a.drawLog(f, 0, 0, w, h)
 	case sideMixer:
 		a.withSide(func() { a.drawMixer(f, w, h) })
 	case sideSounds:
 		a.withSide(func() { a.drawSideSounds(f, w, h) })
-	case sidePlugins:
-		a.withSide(func() { a.drawSidePlugins(f, w, h) })
 	default:
 		a.drawTracks(f, 0, 0, w, h, v, a.sidePlace())
 	}

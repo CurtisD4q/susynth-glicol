@@ -97,40 +97,31 @@ type App struct {
 	lineEdits []lineEdit  // edits that moved lines, for lighting up code that plays
 	runEpoch  map[int]int // run id -> len(lineEdits) when it ran
 
-	oscIn       *osc.Server      // OSC in, when on (outputs.go)
-	lnk         *link.Link       // the Link session, when Link is on (outputs.go)
-	lnkPlaying  bool             // the session's transport as last acted on
-	plugs       plugSession      // plug-ins for use_plugin, when they can run here
-	dropSeen    int              // dropouts the bottom band has seen
-	dropAt      time.Time        // when it saw the last
-	dropSaid    engine.DropCause // the cause it last explained, and when
-	dropSaidAt  time.Time
-	plugWhy     string                     // why they cannot, otherwise
-	plugTouched bool                       // a plug-in's sound was changed by hand since the set was opened
-	plugFavs    map[string]map[string]bool // each plug-in's favourite controls, kept with the set
-	asking      *plugAsk                   // the control a value is being typed for
-	plugModels  map[string]*plugModelEntry // each plug-in's controls, laid out
-	plugGen     int                        // goes up when a layout must be made again
-	plugFold    map[string]map[string]bool // groups opened or closed by hand, by plug-in
-	plugOver    map[string]plugOverride    // what the person changed of a plug-in's layout
-	setFile     string                     // the file the set was read from or saved to, when there is one
-	feed        *audio.Feed                // live audio input, when on (outputs.go)
-	inLate      time.Duration              // how late live input reaches a recording
-	inLateAt    time.Time
-	midiIn      io.Closer         // MIDI input, when on (outputs.go)
-	midiPorts   func() []string   // the devices it is listening to
-	midiCC      chan midi.Message // control changes waiting for the next frame
-	learning    string            // MIDI learn: the target waiting for a knob to move
-	movesUpTo   uint64            // the last live move Alt+w has written
-	midiInPath  string
-	oscInPort   int
-	seq         *live.Seq
-	seqCancel   context.CancelFunc
-	waitToast   bool
-	clipboard   string // what ^C or ^X copied last
-	side        sidePane
-	laterMsgs   chan laterMsg
-	marks       map[int]bool
+	oscIn      *osc.Server      // OSC in, when on (outputs.go)
+	lnk        *link.Link       // the Link session, when Link is on (outputs.go)
+	lnkPlaying bool             // the session's transport as last acted on
+	dropSeen   int              // dropouts the bottom band has seen
+	dropAt     time.Time        // when it saw the last
+	dropSaid   engine.DropCause // the cause it last explained, and when
+	dropSaidAt time.Time
+	setFile    string        // the file the set was read from or saved to, when there is one
+	feed       *audio.Feed   // live audio input, when on (outputs.go)
+	inLate     time.Duration // how late live input reaches a recording
+	inLateAt   time.Time
+	midiIn     io.Closer         // MIDI input, when on (outputs.go)
+	midiPorts  func() []string   // the devices it is listening to
+	midiCC     chan midi.Message // control changes waiting for the next frame
+	learning   string            // MIDI learn: the target waiting for a knob to move
+	movesUpTo  uint64            // the last live move Alt+w has written
+	midiInPath string
+	oscInPort  int
+	seq        *live.Seq
+	seqCancel  context.CancelFunc
+	waitToast  bool
+	clipboard  string // what ^C or ^X copied last
+	side       sidePane
+	laterMsgs  chan laterMsg
+	marks      map[int]bool
 
 	log       []logLine // session log: errors, puts, cues, what you did
 	logOff    int       // lines above the newest; 0 keeps the latest in view
@@ -149,11 +140,6 @@ type App struct {
 
 	version string // the release, for the Help page ("" in tests)
 
-	// the piano roll's steady clock; smoothRoll is off in tests, whose
-	// engines do not run with the wall clock
-	rollClock  rollClock
-	smoothRoll bool
-
 	views    *viewServer // viewer windows (nil: none can join)
 	viewsErr error       // why not
 	awaitBuf string
@@ -161,10 +147,7 @@ type App struct {
 	page page
 	ps   pageState
 
-	outs         []engineOutput
-	setlist      []string
-	live         int       // set list index currently live, -1 = none
-	discardUntil time.Time // a second go-live inside this window discards unsaved edits
+	outs []engineOutput
 
 	recFile string
 	quit    bool
@@ -186,7 +169,6 @@ func Run(o Options) error {
 	}
 	a := newApp(cfg)
 	a.version = o.Version
-	a.smoothRoll = true
 	a.applyInput()
 	// Glicol starts in the background; the editor is usable straight away
 	a.seq = live.New(a.eng, paths.CacheDir())
@@ -194,10 +176,8 @@ func Run(o Options) error {
 	sctx, scancel := context.WithCancel(context.Background())
 	a.seqCancel = scancel
 	a.seq.Start(sctx)
-	a.applyPlugins()
 	a.applyLink()
 	a.loadInitial(o, first)
-	a.loadSetlist()
 	a.applyLowBuffer()
 	a.startAudio(cfg.Sink)
 	if first && !a.statusErr {
@@ -217,7 +197,7 @@ func Run(o Options) error {
 
 func newApp(cfg config.Config) *App {
 	a := &App{cfg: cfg, eng: engine.New(), th: themeByName(cfg.Theme),
-		marks: map[int]bool{}, audioFail: make(chan error, 1), live: -1, laterMsgs: make(chan laterMsg, 8)}
+		marks: map[int]bool{}, audioFail: make(chan error, 1), laterMsgs: make(chan laterMsg, 8)}
 	a.eng.SetBPM(cfg.BPM)
 	a.eng.SetJournal(journal.New())
 	a.ps.closed = map[string]bool{"Samples": true, "Drum synths": true}
@@ -264,10 +244,6 @@ func (a *App) shutdown() {
 	a.seqCancel()
 	if a.lnk != nil {
 		a.lnk.Stop()
-	}
-	if a.plugs != nil {
-		a.eng.SetPlugins(nil)
-		a.plugs.Close()
 	}
 	if a.oscIn != nil {
 		a.oscIn.Close()
@@ -445,7 +421,7 @@ func (a *App) handleKey(k key) {
 			case sideTracks:
 				a.tracksKey(k)
 				return
-			case sideMixer, sideSounds, sidePlugins:
+			case sideMixer, sideSounds:
 				a.sideToolKey(k)
 				return
 			}
@@ -670,10 +646,6 @@ func (a *App) altKey(k key) {
 		a.filterKey(map[bool]int{true: -4, false: -1}[k.r == '<'])
 	case k.r == '.' || k.r == '>':
 		a.filterKey(map[bool]int{true: 4, false: 1}[k.r == '>'])
-	case k.r == 'i':
-		a.mixStep(1)
-	case k.r == 'o':
-		a.fadeOld()
 	case k.r == 'l':
 		if a.page != pagePlay {
 			a.gotoPage(pagePlay)
@@ -696,30 +668,6 @@ func (a *App) altKey(k key) {
 		a.chooseTracks()
 	case k.r == 'v':
 		a.chooseView()
-	case k.r == 'x':
-		a.startPrompt("midi", "export MIDI, seconds (1-600): ", "30")
-	case k.r == 'w':
-		a.writeMoves()
-	case k.r == 'j', k.r == 'J', k.r == '}', k.r == '{':
-		// j and J: the next and previous section, when this one ends; } and {
-		// the same at the next bar. (Alt+] and Alt+[ step through the pages,
-		// and a terminal sends Alt+[ as the start of an arrow key.)
-		name := map[bool]string{true: "next", false: "previous"}[k.r == 'j' || k.r == '}']
-		a.gotoSection(name, k.r == '}' || k.r == '{')
-	case k.r == 'g':
-		if a.songPlaying() {
-			a.startPrompt("section", "go to section ("+strings.Join(a.seq.Song().Sections, ", ")+"): ", "")
-		}
-	case k.r == 'h':
-		if a.songPlaying() {
-			if err := a.seq.HoldSection(); err != nil {
-				a.say("hold: "+err.Error(), true)
-			}
-		}
-	case k.r == 'n':
-		a.liveStep(1)
-	case k.r == 'p':
-		a.liveStep(-1)
 	case k.r == 't':
 		a.th = nextTheme(a.th)
 		a.usePalette()
@@ -918,18 +866,6 @@ func (a *App) promptKey(k key) {
 // finishPrompt acts on what was typed for a question of this kind.
 func (a *App) finishPrompt(kind, name string) {
 	switch kind {
-	case "section":
-		if name != "" {
-			a.gotoSection(strings.TrimPrefix(name, ":"), false)
-		}
-		return
-	case "plugval":
-		a.typedControl(name)
-		return
-	case "plugfind": // nothing typed shows everything again
-		a.ps.find, a.ps.sel = name, 0
-		a.reopen()
-		return
 	case "viewterm":
 		a.cfg.ViewTerm = strings.TrimSpace(name)
 		a.saveConfig()
@@ -949,11 +885,6 @@ func (a *App) finishPrompt(kind, name string) {
 	case "midiin":
 		a.cfg.MidiIn = name
 		a.applyOutputs()
-		a.saveConfig()
-		return
-	case "plugindirs":
-		a.cfg.PluginDirs = strings.TrimSpace(name)
-		a.applyPlugins()
 		a.saveConfig()
 		return
 	case "oscinport":
@@ -984,13 +915,6 @@ func (a *App) finishPrompt(kind, name string) {
 	switch kind {
 	case "save":
 		a.saveSet(name)
-	case "midi":
-		var n int
-		if _, err := fmt.Sscanf(name, "%d", &n); err != nil || n < 1 || n > 600 {
-			a.say("seconds must be a number from 1 to 600", true)
-			return
-		}
-		a.exportMIDI(n)
 	default:
 		a.loadSet(name)
 	}
@@ -1020,7 +944,6 @@ func (a *App) saveSet(name string) {
 	}
 	a.setName, a.dirty = strings.TrimSuffix(name, ".glicol"), false
 	a.setFile = p
-	a.savePlugSounds(p)
 	a.say("saved "+p, false)
 }
 
@@ -1040,8 +963,7 @@ func (a *App) loadSet(name string) {
 	a.setName, a.dirty = strings.TrimSuffix(name, ".glicol"), false
 	a.errs, a.marks = nil, map[int]bool{}
 	a.setFile = p
-	a.keepPlugSounds(p)
-	a.say("loaded "+a.setName+" — ^E runs a block, Alt+Enter runs everything", false)
+	a.say("loaded "+a.setName+" — Alt+Enter runs it", false)
 }
 
 func (a *App) listSets() string {
@@ -1078,51 +1000,4 @@ func (a *App) toggleRecord() {
 		return
 	}
 	a.say("recording → "+a.recFile, false)
-}
-
-// writeMoves (Alt+w) adds the live moves made since the last Alt+w to the
-// end of the set, as code that makes them again.
-func (a *App) writeMoves() {
-	code, last := live.MovesCode(a.eng.Journal(), a.movesUpTo, a.eng.BPM())
-	if code == "" {
-		a.say("no live moves to write yet: move a fader, a filter, a mute, the master or a plug-in's control first (keys or a learnt knob)", false)
-		return
-	}
-	a.movesUpTo = last
-	a.ed.Checkpoint("")
-	a.ed.row = len(a.ed.lines) - 1
-	a.ed.End()
-	a.ed.Newline()
-	for _, r := range code {
-		if r == '\n' {
-			a.ed.Newline()
-			continue
-		}
-		a.ed.Insert(r)
-	}
-	a.edited()
-	a.say("live moves written at the end of the set — ^E on them to play them again", false)
-}
-
-// songPlaying says whether a song is playing, with a note when none is.
-func (a *App) songPlaying() bool {
-	if a.seq == nil || a.seq.Song().Current == "" {
-		a.say("no song is playing: song do … end with sections in it, then Alt+j and Alt+J move through them (Alt+g by name, Alt+h holds)", true)
-		return false
-	}
-	return true
-}
-
-// gotoSection sends the song to a section by name (or next, previous).
-func (a *App) gotoSection(name string, atBar bool) {
-	if !a.songPlaying() {
-		return
-	}
-	if strings.ContainsAny(name, "/ \t") {
-		a.say("a section's name has no spaces or slashes", true)
-		return
-	}
-	if err := a.seq.GotoSection(name, atBar); err != nil {
-		a.say("section "+name+": "+err.Error(), true)
-	}
 }

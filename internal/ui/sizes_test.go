@@ -15,8 +15,6 @@ func toolText(a *App, tool string, w, h int) []string {
 	switch tool {
 	case "tracks":
 		a.drawTracks(f, 0, 0, w, h, v, a.sidePlace())
-	case "roll":
-		a.drawRoll(f, 0, 0, w, h, v)
 	case "mixer":
 		a.drawMixer(f, w, h)
 	case "log":
@@ -156,26 +154,6 @@ func TestMixerTiny(t *testing.T) {
 	rows = toolText(a, "mixer", 22, 8)
 	if !strings.Contains(rows[7], "Volume") {
 		t.Errorf("past the strips the last line is not a master control:\n%s", strings.Join(rows, "\n"))
-	}
-}
-
-// The roll: tiny is a row a loop; short has no legend and the drums on
-// one row.
-func TestRollTinyIsARowALoop(t *testing.T) {
-	a := sizesApp(t)
-	tiny := toolText(a, "roll", 20, 4)
-	for i, want := range []string{"1dr", "2ba", "3ha", "4ke"} {
-		if !strings.HasPrefix(tiny[i], want) {
-			t.Fatalf("row %d does not start %q:\n%s", i+1, want, strings.Join(tiny, "\n"))
-		}
-	}
-	short := strings.Join(toolText(a, "roll", 60, 7), "\n")
-	if strings.Contains(short, "1 drums") {
-		t.Errorf("the short roll has a legend:\n%s", short)
-	}
-	narrow := toolText(a, "roll", 24, 20)
-	if last := narrow[len(narrow)-1]; !strings.Contains(last, "■ 1") || strings.Contains(last, "drums") {
-		t.Errorf("the narrow roll's legend should be numbers: %q", last)
 	}
 }
 

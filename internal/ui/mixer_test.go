@@ -136,21 +136,21 @@ func TestMixerRowsKeys(t *testing.T) {
 	}
 }
 
-// The desk says what each strip is: a plug-in that is ready, one still
-// loading, one a built-in synth is standing in for; a clip; the limiter.
+// The desk says what each strip is: a clip, mute and solo, the limiter,
+// the master's controls, levels and a filter.
 func TestMixerShowsWhatIsPlaying(t *testing.T) {
 	a := deskApp(t, true)
 	text := strings.Join(a.drawText(140, 40), "\n")
-	for _, want := range []string{"◆ Dexed", "◌ Surge", "! Vital", "0.0 !", "M s", "lim -", "MASTER", "Swap channels", "-3.7", "+2.3", "lp 4.8k"} {
+	for _, want := range []string{"0.0 !", "M s", "lim -", "MASTER", "Swap channels", "-3.7", "+2.3", "lp 4.8k"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the desk should show %q\n%s", want, text)
 		}
 	}
-	a.ps.strip = 5 // pad, whose plug-in is missing
-	if hint := a.mixerHint(); !strings.Contains(hint, "would not load") || !strings.Contains(hint, ":prophet") {
-		t.Errorf("the hint for a stand-in: %q", hint)
+	a.ps.strip = 5 // pad
+	if hint := a.mixerHint(); !strings.Contains(hint, "6 pad") {
+		t.Errorf("the band names the strip: %q", hint)
 	}
-	if hint := strings.Join(toolText(a, "mixer", 80, 8), "\n"); !strings.Contains(hint, "! Vital") || !strings.Contains(hint, "limiting") {
+	if hint := strings.Join(toolText(a, "mixer", 80, 8), "\n"); !strings.Contains(hint, "clip") || !strings.Contains(hint, "limiting") {
 		t.Errorf("the desk in rows:\n%s", hint)
 	}
 }
@@ -195,8 +195,8 @@ func TestMixerSlimsButStaysUpright(t *testing.T) {
 	if got := track(a, "bass").Level; a.ps.strip != 1 || got > 0.62 {
 		t.Errorf("→ then ↓: strip %d, bass at %v", a.ps.strip, got)
 	}
-	a.ps.strip = 5 // pad, whose plug-in is missing
-	if hint := a.mixerHint(); !strings.Contains(hint, "! Vital") || !strings.Contains(hint, "no fx") || !strings.Contains(hint, "6 pad") {
+	a.ps.strip = 5 // pad
+	if hint := a.mixerHint(); !strings.Contains(hint, "no fx") || !strings.Contains(hint, "6 pad") {
 		t.Errorf("the desk's band: %q", hint)
 	}
 	a.mixerKey(key{kind: kTab})

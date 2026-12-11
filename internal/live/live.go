@@ -343,11 +343,10 @@ func (s *Seq) flushPending() {
 	}
 }
 
-// MixIn is Run: Glicol brings new chains in beside those that stay.
-func (s *Seq) MixIn(code string) (int, error) { return s.Run(code, 0), nil }
-
-// StopOld does nothing: Glicol ends a chain when the code no longer has it.
-func (s *Seq) StopOld() {}
+// ExternalCue does nothing: a cue from outside (an OSC or MIDI message) has
+// nothing in Glicol's language to wait for it. MIDI still works for learnt
+// knobs.
+func (s *Seq) ExternalCue(path string, args []string) error { return nil }
 
 // panNumber is the one way known to make Glicol 0.13.5 fail outright.
 var panNumber = regexp.MustCompile(`\bpan\s+[-+]?[0-9.]`)

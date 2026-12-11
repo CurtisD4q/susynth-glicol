@@ -2,9 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/susynth/susynth-glicol/internal/audio"
@@ -13,7 +10,6 @@ import (
 	"github.com/susynth/susynth-glicol/internal/midi"
 	"github.com/susynth/susynth-glicol/internal/osc"
 	"github.com/susynth/susynth-glicol/internal/paths"
-	"github.com/susynth/susynth-glicol/internal/plughost"
 )
 
 type engineOutput = engine.Output
@@ -83,49 +79,6 @@ func (a *App) applyInput() {
 			a.eng.SetInput(a.feed)
 		}
 	}
-	a.setCaps()
-}
-
-// applyPlugins starts (or starts afresh) the plug-ins use_plugin plays,
-// looking in the usual folders and any added in Settings. Where they cannot
-// run, plugWhy says why and sets that name one play a built-in synth.
-func (a *App) applyPlugins() {
-	if a.plugs != nil {
-		a.eng.SetPlugins(nil)
-		a.plugs.Close()
-		a.plugs = nil
-	}
-	env := os.Environ()
-	if a.cfg.PluginDirs != "" {
-		dirs := filepath.SplitList(os.Getenv("CLAP_PATH"))
-		for _, d := range filepath.SplitList(a.cfg.PluginDirs) {
-			dirs = append(dirs, paths.Expand(d))
-		}
-		env = append(env, "CLAP_PATH="+strings.Join(dirs, string(os.PathListSeparator)))
-		dirs = filepath.SplitList(os.Getenv("VST3_PATH"))
-		for _, d := range filepath.SplitList(a.cfg.PluginDirs) {
-			dirs = append(dirs, paths.Expand(d))
-		}
-		env = append(env, "VST3_PATH="+strings.Join(dirs, string(os.PathListSeparator)))
-	}
-	seq := a.seq
-	s, err := plughost.Open(plughost.SessionConfig{Env: env, Rate: engine.SampleRate, MaxFrames: 4096,
-		Log: func(text string, warn bool) {
-			if seq != nil {
-				seq.Say(text, warn)
-			}
-		}})
-	if err != nil {
-		a.plugWhy = err.Error()
-		a.setCaps()
-		return
-	}
-	a.plugs, a.plugWhy = s, ""
-	a.eng.SetPlugins(s)
-	if a.setFile != "" {
-		a.keepPlugSounds(a.setFile) // the sounds saved with the set that is open
-	}
-	go s.Scan() // the Sounds page and Settings show what it finds
 	a.setCaps()
 }
 
