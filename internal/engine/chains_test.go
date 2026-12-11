@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
+
+	"github.com/susynth/susynth-glicol/internal/plugin"
 )
 
 // toneFeed plays one chain: a steady value, so levels are easy to read.
@@ -226,5 +229,71 @@ func TestChainsTakeTheInput(t *testing.T) {
 	e.Render(480)
 	if len(f.got) != 960 || f.got[0] != 0.25 || f.got[959] != 0.25 {
 		t.Fatalf("the feed got %d samples of input", len(f.got))
+	}
+}
+
+// halveFX is a fakeHost that also runs effects: each halves the sound.
+type halveFX struct{ *fakeHost }
+
+func (h halveFX) WantFX(string) {}
+func (h halveFX) Process(name string, buf, _ []float32) bool {
+	if h.status[name] != plugin.Ready {
+		return false
+	}
+	for i := range buf {
+		buf[i] *= 0.5
+	}
+	return true
+}
+func (h halveFX) Latency(string) int { return 0 }
+
+// A chain that plays a plug-in gives it its notes, and is heard through
+// it in place of Glicol's sound once it is ready; until then Glicol's
+// plays. A chain through an effect is heard through it.
+func TestChainsPlayPlugins(t *testing.T) {
+	host := halveFX{newFakeHost()}
+	host.status["Synth"] = plugin.Pending
+	host.status["Halve"] = plugin.Ready
+	e := New()
+	e.SetBPM(120)
+	e.SetPlugins(host)
+	f := &noteFeed{toneFeed: toneFeed{names: []string{"lead"}, level: 0.5}}
+	e.SetChains(f)
+	e.SetChainPlugs(map[string]ChainPlug{"lead": {Instrument: "Synth"}})
+	e.Play()
+	var out []float32
+	for range 20 {
+		out = e.Render(480)
+	}
+	if got := last(out); math.Abs(got-0.5) > 0.002 {
+		t.Fatalf("while the plug-in loads, Glicol's sound plays: %v", got)
+	}
+	host.status["Synth"] = plugin.Ready
+	at := int64(20*480 + 100)
+	f.plays = []Played{{Chain: "lead", At: at, Note: 64, Voice: "sawsynth", Length: 0.1}}
+	for range 40 {
+		out = e.Render(480)
+	}
+	want := []string{fmt.Sprintf("Synth on 64 @%d", at), fmt.Sprintf("Synth off 64 @%d", at+4800)}
+	if fmt.Sprint(host.log) != fmt.Sprint(want) {
+		t.Errorf("the plug-in was told %v, want %v", host.log, want)
+	}
+	if got := last(out); math.Abs(got) > 1e-4 {
+		t.Errorf("the note is over and Glicol's sound is not heard: %v", got)
+	}
+	if v := e.Snapshot(); len(v.Tracks) != 1 || v.Tracks[0].Plugin != "Synth" {
+		t.Errorf("the track says what it plays: %+v", v.Tracks)
+	}
+
+	// an effect on the chain: Glicol's sound, halved
+	e.SetChainPlugs(map[string]ChainPlug{"lead": {Effects: []string{"Halve", "Halve"}}})
+	for range 20 {
+		out = e.Render(480)
+	}
+	if got := last(out); math.Abs(got-0.125) > 0.002 {
+		t.Errorf("through two halvings: %v, want 0.125", got)
+	}
+	if v := e.Snapshot(); len(v.Tracks[0].FX) != 1 || v.Tracks[0].FX[0] != "Halve" {
+		t.Errorf("the track lists its effect: %+v", v.Tracks[0].FX)
 	}
 }

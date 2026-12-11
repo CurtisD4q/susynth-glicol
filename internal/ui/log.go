@@ -11,6 +11,7 @@ const (
 	sideLog
 	sideMixer
 	sideSounds
+	sidePlugins
 )
 
 // logLine is one session entry. It stays until susynth quits.

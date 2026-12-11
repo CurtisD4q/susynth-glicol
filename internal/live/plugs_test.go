@@ -1,0 +1,94 @@
+package live
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/plugin"
+)
+
+// wantHost is a plug-in host that writes down what is asked of it and
+// plays a steady sound while a note is held.
+type wantHost struct {
+	wanted, fx, presets, sets []string
+	notes                     []int
+	held                      int
+	out                       []float32
+}
+
+func (h *wantHost) Want(name string)            { h.wanted = append(h.wanted, name) }
+func (h *wantHost) WantFX(name string)          { h.fx = append(h.fx, name) }
+func (h *wantHost) Preset(name, path string)    { h.presets = append(h.presets, name+"="+path) }
+func (h *wantHost) Status(string) plugin.Status { return plugin.Ready }
+func (h *wantHost) Set(name, param string, v float64, _ int) {
+	h.sets = append(h.sets, fmt.Sprintf("%s %s=%g", name, param, v))
+}
+func (h *wantHost) Quiet()                                    { h.held = 0 }
+func (h *wantHost) Process(string, []float32, []float32) bool { return true }
+func (h *wantHost) Latency(string) int                        { return 0 }
+func (h *wantHost) Out(string) []float32                      { return h.out }
+func (h *wantHost) Found() []plugin.Info {
+	return []plugin.Info{{Name: "Odin2", Kind: plugin.Instrument}, {Name: "Room", Kind: plugin.Effect}}
+}
+func (h *wantHost) Note(_ string, on bool, key int, _ float64, _ int) {
+	if on {
+		h.notes = append(h.notes, key)
+		h.held++
+	} else {
+		h.held--
+	}
+}
+func (h *wantHost) Tick(n int) {
+	h.out = make([]float32, 2*n)
+	if h.held > 0 {
+		for i := range h.out {
+			h.out[i] = 0.3
+		}
+	}
+}
+
+// The comments that name plug-ins have the host load them, and the
+// chain's notes play the instrument; a comment that names a chain the
+// code lacks is said, if its plug-in is installed.
+func TestChainsAskForTheirPlugins(t *testing.T) {
+	host := &wantHost{}
+	eng := engine.New()
+	eng.SetPlugins(host)
+	code := "// bpm 120\n// lead plays Odin2 preset Bright\n// lead through Room\n" +
+		"lead: seq 60 _ 64 _ >> sawsynth 0.01 0.1 >> mul 0.3\n// bass plays Odin2\n// this plays nicely\n// set \"Odin2\" \"Filter Cutoff\" 0.4\n"
+	var out []float32
+	notes, err := Render(eng, testCache, code, 2.5, func(b []float32) error {
+		out = append(out, b...)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(host.wanted, []string{"Odin2"}) || !slices.Equal(host.fx, []string{"Room"}) || !slices.Equal(host.presets, []string{"Odin2=Bright"}) {
+		t.Errorf("wanted %v, as effects %v, presets %v", host.wanted, host.fx, host.presets)
+	}
+	if !slices.Equal(host.sets, []string{"Odin2 Filter Cutoff=0.4"}) {
+		t.Errorf("controls set: %v", host.sets)
+	}
+	if !slices.Equal(host.notes[:3], []int{60, 64, 60}) {
+		t.Errorf("the plug-in played %v", host.notes)
+	}
+	said := 0
+	for _, n := range notes {
+		if n.Kind == "log" && strings.Contains(n.Text, "no chain called bass") {
+			said++
+		}
+		if strings.Contains(n.Text, "nicely") || strings.Contains(n.Text, "this") {
+			t.Errorf("a comment that only reads like one is let be: %q", n.Text)
+		}
+	}
+	if said != 1 {
+		t.Errorf("the comment for a chain that is not there is said once: %+v", notes)
+	}
+	if peak(out) < 0.1 {
+		t.Error("the plug-in's sound is heard")
+	}
+}

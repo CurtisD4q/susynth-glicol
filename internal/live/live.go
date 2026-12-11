@@ -19,6 +19,8 @@ import (
 	"github.com/susynth/susynth-glicol/internal/engine"
 	"github.com/susynth/susynth-glicol/internal/glicol"
 	"github.com/susynth/susynth-glicol/internal/glicolvm"
+	"github.com/susynth/susynth-glicol/internal/paths"
+	"github.com/susynth/susynth-glicol/internal/plugin"
 )
 
 // DefaultBPM is Glicol's own tempo: what a set plays at when it does not
@@ -52,6 +54,11 @@ const (
 // Seq gives code to Glicol and its sound to the engine.
 type Seq struct {
 	Eng *engine.Engine
+
+	presetMu sync.Mutex
+	presets  map[string]string  // by plug-in: the preset the code last loaded (usePlugs)
+	sets     map[string]float64 // by plug-in and control: what the code last set
+	plugCode string             // the code usePlugs last read
 
 	stopped chan struct{} // closed when Start's loop has returned (see Wait)
 
@@ -506,6 +513,7 @@ func (s *Seq) run(id int, code string) {
 	s.running = true
 	s.mu.Unlock()
 	s.feed.setCode(code, samples)
+	s.usePlugs(code)
 	if !was {
 		s.start()
 		if s.StartsIn() > 0 {
@@ -635,4 +643,100 @@ func renderSet(eng *engine.Engine, cacheDir, code string, seconds float64, write
 		notes = append(notes, Note{Kind: "log", Warn: true, Text: fmt.Sprintf("Glicol gave %d samples that were not numbers; they were played as silence", n)})
 	}
 	return notes, err
+}
+
+// usePlugs gives the engine the plug-ins the code's comments name
+// (glicol.Plugs), and starts loading them. A comment that names a chain
+// the code does not have is said only when its plug-in is installed: a
+// comment that only happens to read "x plays y" is not one.
+func (s *Seq) usePlugs(code string) {
+	s.presetMu.Lock()
+	s.plugCode = code
+	s.presetMu.Unlock()
+	uses := glicol.Plugs(code)
+	host := s.Eng.Plugins()
+	defer s.setControls(code, host) // once the plug-ins are asked for
+	if len(uses) == 0 {
+		s.Eng.SetChainPlugs(nil)
+		return
+	}
+	heard := glicol.HeardSet(code)
+	installed := map[string]bool{}
+	if f, ok := host.(interface{ Found() []plugin.Info }); ok {
+		for _, i := range f.Found() {
+			installed[strings.ToLower(i.Name)] = true
+		}
+	}
+	m := map[string]engine.ChainPlug{}
+	for _, u := range uses {
+		if !heard[u.Chain] {
+			if installed[strings.ToLower(u.Name)] {
+				why := "the code has no chain called " + u.Chain
+				if strings.HasPrefix(u.Chain, "~") {
+					why = u.Chain + " is not heard by itself: name a chain without ~"
+				}
+				s.note(Note{Kind: "log", Warn: true, Line: u.Line, Text: u.Name + ": " + why})
+			}
+			continue
+		}
+		if host == nil {
+			s.note(Note{Kind: "log", Warn: true, Line: u.Line, Text: u.Name + ": plug-ins cannot run here (Settings › Plug-ins says why), so Glicol's own sound plays"})
+			continue
+		}
+		cp := m[u.Chain]
+		if u.Effect {
+			if fx, ok := host.(plugin.FXHost); ok {
+				fx.WantFX(u.Name)
+			}
+			cp.Effects = append(cp.Effects, u.Name)
+		} else {
+			host.Want(u.Name)
+			cp.Instrument = u.Name
+		}
+		// a preset loads when the code first asks for it, or another:
+		// running the code again keeps what was changed by hand since
+		s.presetMu.Lock()
+		if u.Preset != "" && s.presets[u.Name] != u.Preset {
+			host.Preset(u.Name, paths.Expand(u.Preset))
+			if s.presets == nil {
+				s.presets = map[string]string{}
+			}
+			s.presets[u.Name] = u.Preset
+		}
+		s.presetMu.Unlock()
+		m[u.Chain] = cp
+	}
+	s.Eng.SetChainPlugs(m)
+}
+
+// Replug asks the plug-ins the code that plays names of the engine's
+// plug-ins again: after they were started afresh (Settings › Plug-ins).
+func (s *Seq) Replug() {
+	s.presetMu.Lock()
+	code := s.plugCode
+	s.presets, s.sets = nil, nil // a new host: the presets load again, the controls are set again
+	s.presetMu.Unlock()
+	if code != "" && s.Running() {
+		s.usePlugs(code)
+	}
+}
+
+// setControls sets the plug-ins' controls the code sets (glicol.PlugSets).
+func (s *Seq) setControls(code string, host plugin.Host) {
+	if host != nil {
+		// a control the code sets is set when the code first says so, or
+		// says another value: running it again keeps a knob turned since
+		for _, ps := range glicol.PlugSets(code) {
+			k := strings.ToLower(ps.Plug) + "\x00" + ps.Control
+			s.presetMu.Lock()
+			if v, ok := s.sets[k]; !ok || v != ps.Value {
+				host.Set(ps.Plug, ps.Control, ps.Value, 0)
+				if s.sets == nil {
+					s.sets = map[string]float64{}
+				}
+				s.sets[k] = ps.Value
+			}
+			s.presetMu.Unlock()
+		}
+	}
 }

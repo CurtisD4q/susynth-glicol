@@ -15,6 +15,7 @@ import (
 	"github.com/susynth/susynth-glicol/internal/engine"
 	"github.com/susynth/susynth-glicol/internal/glicol"
 	"github.com/susynth/susynth-glicol/internal/paths"
+	"github.com/susynth/susynth-glicol/internal/plugin"
 	"github.com/susynth/susynth-glicol/internal/synth"
 )
 
@@ -30,10 +31,11 @@ const (
 	pageMixer
 	pageTracks
 	pageRoll
+	pagePlugins
 	numPages // the pages there are
 )
 
-var pageNames = [numPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Mixer", "Tracks", "Piano roll"}
+var pageNames = [numPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Mixer", "Tracks", "Piano roll", "Plug-ins"}
 
 // pageStep reports +1 or -1 for a next/previous page key, otherwise 0.
 // Alt+f / Alt+b (and Alt+f / Alt+b) are the pair to use: f and b are
@@ -80,6 +82,18 @@ type pageState struct {
 	wide   bool
 	slim   bool // side by side, drawn close for a narrow screen
 
+	// the Plug-ins page: the table the cursor is in, the plug-in whose
+	// controls are open ("" for the lists), what is searched for, and the
+	// controls' rows as last made
+	table   string
+	plug    string
+	find    string
+	presets bool // the plug-in's presets are shown, not its controls
+	plugAt  int  // in the pane: the plug-in whose controls are open, to go back to
+	col     int  // a plug-in's controls: the column the cursor is in, in a grid or a row of two
+	gcol    int  // the first column shown of a grid too wide to show whole
+	spage   int  // which page of the Play strip is shown
+	pw, ph  int  // the size the controls were last drawn at
 }
 
 // stepPage moves from a page by step, wrapping around the ends.
@@ -185,6 +199,22 @@ func (a *App) sounds() []soundItem {
 		out = append(out, soundItem{name: name, group: "Samples", desc: sampleDesc(name),
 			example: sampleChain(name) + ": seq 60 _ _ _ >> sp \\" + name + " >> mul 0.8"})
 	}
+	if a.plugs != nil {
+		for _, pl := range a.plugs.Found() {
+			desc := strings.ToUpper(pl.Format) + " · " + pl.Vendor
+			if pl.Kind == plugin.Effect {
+				desc = "an effect · " + desc
+			}
+			switch a.plugs.Status(pl.Name) {
+			case plugin.Ready:
+				desc += " · loaded"
+			case plugin.Pending:
+				desc += " · loading"
+			}
+			out = append(out, soundItem{name: pl.Name, group: "Plug-ins", desc: desc, plug: pl.Name,
+				example: plugExample(a.plugChainName(pl.Name), pl.Kind == plugin.Effect, pl.Name, "")})
+		}
+	}
 	for _, b := range synth.Banks() {
 		desc := fmt.Sprintf("%s, %.1fs — \\%s is the first, \\%s_1 the second", txt.Count(len(b.Samples), "file"), b.Seconds(), b.Name, b.Name)
 		out = append(out, soundItem{name: b.Name, group: "Sample banks", desc: desc,
@@ -228,6 +258,7 @@ var soundGroups = []struct{ name, blurb string }{
 	{"Effects", "after a sound: filters, reverb, echo, envelopes"},
 	{"Mixing", "levels, stereo, and chains that move other chains"},
 	{"Samples", "Sonic Pi's samples, played with sp \\name after a seq"},
+	{"Plug-ins", "CLAP and VST3 plug-ins on this computer: // lead plays NAME, or // lead through NAME for an effect · the Plug-ins page has their controls"},
 	{"Sample banks", "your WAV folders in the samples folder: \\bank, or \\bank_2 for its third file"},
 }
 
@@ -342,8 +373,16 @@ func (a *App) sure(armed, name, question, again string) bool {
 func (a *App) pageKey(k key) {
 	armed := a.ps.armed
 	a.ps.armed = ""
+	if a.page == pagePlugins && a.ps.plug != "" {
+		a.plugKey(k) // Esc goes back from a plug-in's controls to the lists
+		return
+	}
 	if k.kind == kEsc {
 		a.gotoPage(pagePlay)
+		return
+	}
+	if a.page == pagePlugins {
+		a.plugKey(k)
 		return
 	}
 	isRune := func(r rune) bool { return k.kind == kRune && !k.alt && k.r == r }
@@ -470,7 +509,7 @@ var helpLines = []helpLine{
 	{key: "Alt+, / .", text: "close / open a filter on the chain the cursor is in (Alt+< / > in big steps)"},
 	{key: "Ctrl+↑↓", text: "nudge the number under the cursor; while playing it is heard on the next bar"},
 	{text: "Shift+Ctrl+↑↓ moves it 10×. Alt+↑ / Alt+↓ do the same where Ctrl+↑↓ is taken (macOS)."},
-	{key: "Alt+r  0-5", text: "the right-hand pane: 1 Tracks · 2 piano roll · 3 Mixer · 4 log · 5 Sounds · 0 none, the code alone · + - next / previous"},
+	{key: "Alt+r  0-6", text: "the right-hand pane: 1 Tracks · 2 piano roll · 3 Mixer · 4 log · 5 Sounds · 6 Plug-ins · 0 none, the code alone · + - next / previous"},
 	{key: "Alt+c", text: "the right-hand pane takes the keys (Tracks: ↑↓ choose a track, then u s ←→ , . k); Esc gives them back"},
 	{key: "Alt+v  1-4", text: "a new window, for another monitor: 1 Tracks · 2 the piano roll · 3 the Mixer · 4 the log"},
 	{key: "Alt+m", text: "the pages pop-up; the Mixer page is the master mixer (volume, drive, filters, mono, limiter)"},
@@ -500,6 +539,9 @@ var helpLines = []helpLine{
 	{key: "plate 0.3", text: "reverb; delayms 375 delays a chain, for echoes mixed in with mix ~a ~b"},
 	{key: "seq 60 _ 60 >> sp \\bd_haus", text: "a sample for each step: Sonic Pi's samples, or \\bank (\\bank_2 its third file) from your samples folder"},
 	{key: "mul  add  sig  pan ~p", text: "levels and ranges; pan needs a ~chain (pan with a number fails in Glicol 0.13.5)"},
+	{key: "// lead plays Surge XT", text: "the chain's notes play a plug-in instrument in place of Glicol's synth (whose attack and decay say how long each is held); Glicol's sound stands in while it loads"},
+	{key: "// set \"Surge XT\" \"Cutoff\" 0.4", text: "set a plug-in's control as the set runs (i on a control writes it); a knob turned since stays until the number changes"},
+	{key: "// lead through Valhalla Room", text: "the chain's sound goes through an effect plug-in; more lines, more effects, in order · add preset NAME to load one of its presets"},
 	{key: "o: ~input >> lpf 800.0 1.0", text: "live input (turn on Audio input in Settings): a microphone or a guitar through Glicol"},
 	{key: "// bpm 140", text: "the tempo, in a comment of its own (Glicol has no word for it); 120 if none"},
 	{key: "// anything", text: "a comment"},

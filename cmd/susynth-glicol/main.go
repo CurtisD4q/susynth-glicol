@@ -23,6 +23,8 @@ import (
 	"github.com/susynth/susynth-glicol/internal/midi"
 	"github.com/susynth/susynth-glicol/internal/packs"
 	"github.com/susynth/susynth-glicol/internal/paths"
+	"github.com/susynth/susynth-glicol/internal/plughost"
+	"github.com/susynth/susynth-glicol/internal/plugin"
 	"github.com/susynth/susynth-glicol/internal/synth"
 )
 
@@ -39,6 +41,7 @@ usage:
   susynth-glicol samples packs              list free sample libraries that can be downloaded
   susynth-glicol samples install NAME       download one into the samples folder (tr808, vcsl, vsco)
   susynth-glicol devices                    list detected audio outputs and MIDI devices
+  susynth-glicol plugins [name]             list the CLAP and VST3 plug-ins found, or one's controls
   susynth-glicol link [-bpm n]              watch the Link session on the network: peers, tempo, beat
   susynth-glicol install [--system]         put susynth-glicol on your PATH (~/.local/bin, or /usr/local)
   susynth-glicol uninstall                  take it off again; your sets and samples are kept
@@ -77,7 +80,7 @@ unless it says otherwise in a comment: // bpm 140
 func main() {
 	// `susynth install` puts this program on the PATH; `susynth uninstall`
 	// takes it off again.
-	if ok, code := selfinstall.Handle(selfinstall.Program{Name: "susynth-glicol", Man: manPage}, os.Args[1:], os.Stdout, os.Stderr); ok {
+	if ok, code := selfinstall.Handle(selfinstall.Program{Name: "susynth-glicol", Helpers: []string{"susynth-plughost"}, Man: manPage}, os.Args[1:], os.Stdout, os.Stderr); ok {
 		if code == 0 {
 			warmAfterInstall(os.Args[1:])
 		}
@@ -92,6 +95,8 @@ func main() {
 			os.Exit(render(args[1:]))
 		case "midi":
 			os.Exit(exportMIDI(args[1:]))
+		case "plugins":
+			os.Exit(listPlugins(args[1:]))
 		case "soak":
 			os.Exit(soak(os.Args[2:]))
 		case "check":
@@ -332,7 +337,9 @@ func renderTo(e *engine.Engine, in, code, out string, secs float64) (errs int, e
 	if err != nil {
 		return 0, err
 	}
+	closePlugins := openPlugins(e, paths.Expand(in), len(glicol.Plugs(code)) > 0)
 	ns, err := live.Render(e, paths.CacheDir(), code, secs, w.Write)
+	closePlugins()
 	errs = printNotes(in, ns)
 	if cerr := w.Close(); err == nil {
 		err = cerr
@@ -512,6 +519,108 @@ func view(args []string) int {
 	}
 	if err := runView(page, *to, *socket); err != nil {
 		fmt.Fprintln(os.Stderr, "susynth view:", err)
+		return 1
+	}
+	return 0
+}
+
+// openPlugins gives a render the plug-ins its chains play (// lead plays
+// NAME), waiting for each block of theirs as a render can. Without them
+// (no helper beside susynth-glicol, or a system they do not run on yet)
+// Glicol's own sound plays. The caller closes what it returns.
+func openPlugins(e *engine.Engine, setFile string, wanted bool) func() {
+	if !wanted {
+		return func() {}
+	}
+	s, err := plughost.Open(plughost.SessionConfig{Rate: engine.SampleRate, MaxFrames: 4096, Wait: true,
+		Log: func(text string, warn bool) {
+			if warn {
+				fmt.Fprintln(os.Stderr, "susynth-glicol:", text)
+			}
+		}})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol: plug-ins cannot run here, so Glicol's own sound plays:", err)
+		return func() {}
+	}
+	if setFile != "" { // the plug-in sounds saved with the set
+		saved, err := plughost.ReadSaved(setFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		}
+		s.Keep(saved)
+	}
+	e.SetPlugins(s)
+	return func() {
+		e.SetPlugins(nil)
+		s.Close()
+	}
+}
+
+// listPlugins lists the plug-ins this machine has, or one plug-in's
+// controls. Plug-ins are looked at in the helper program, so one that
+// crashes cannot take susynth-glicol down.
+func listPlugins(args []string) int {
+	s, err := plughost.Open(plughost.SessionConfig{Rate: engine.SampleRate, MaxFrames: 4096, Wait: true,
+		Log: func(text string, warn bool) {
+			if warn {
+				fmt.Fprintln(os.Stderr, "susynth-glicol:", text)
+			}
+		}})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		return 1
+	}
+	defer s.Close()
+	if len(args) > 0 {
+		name := strings.Join(args, " ")
+		effect := false
+		if found, _ := s.Scan(); len(found) > 0 {
+			if info, err := plughost.Resolve(found, plughost.BaseName(name)); err == nil && info.Kind == plugin.Effect {
+				s.WantFX(name)
+				effect = true
+			}
+		}
+		if !effect {
+			s.Want(name)
+		}
+		if s.Status(name) != plugin.Ready {
+			return 1
+		}
+		info, _ := s.Info(name)
+		ps := s.Params(name)
+		fmt.Printf("%s (%s, %s) has %d controls; the Plug-ins page sets them, and a learnt MIDI knob\n", info.Name, info.Vendor, info.Format, len(ps))
+		if info.Kind == plugin.Effect {
+			fmt.Printf("It is an effect: a comment such as // lead through %s puts a chain's sound through it\n", info.Name)
+		} else {
+			fmt.Printf("A comment such as // lead plays %s plays a chain's notes on it\n", info.Name)
+		}
+		fmt.Printf("  %-40s %12s %12s %12s\n", "name", "from", "to", "starts at")
+		for _, p := range ps {
+			fmt.Printf("  %-40s %12.6g %12.6g %12.6g\n", p.Name, p.Min, p.Max, p.Default)
+		}
+		if presets, _ := s.Presets(name); len(presets) > 0 {
+			fmt.Printf("\n%d presets. Load one with // lead plays %s preset NAME (part of a name will do)\n", len(presets), info.Name)
+			for _, p := range presets {
+				fmt.Println("  " + p.Name)
+			}
+		} else {
+			fmt.Printf("\nIt lists no presets. // lead plays %s preset FILE loads a preset file, if it can read one;\nits sound is also kept with a set when the set is saved.\n", info.Name)
+		}
+		return 0
+	}
+	found, err := s.Scan()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+	}
+	for _, i := range found {
+		fmt.Printf("  %-28s %-10s %-11s %s\n      %s  (%s)\n", i.Name, i.Format, i.Kind, i.Vendor, i.Path, i.ID)
+	}
+	if len(found) == 0 {
+		fmt.Println("no plug-ins found; CLAP plug-ins go in ~/.clap or /usr/lib/clap (or a folder in CLAP_PATH), VST3 in ~/.vst3 or /usr/lib/vst3 (or VST3_PATH)")
+	} else {
+		fmt.Println("\nsusynth-glicol plugins \"name\" lists a plug-in's controls; // lead plays NAME plays one from a chain")
+	}
+	if err != nil {
 		return 1
 	}
 	return 0

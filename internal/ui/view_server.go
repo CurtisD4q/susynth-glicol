@@ -43,6 +43,8 @@ type viewer struct {
 	at place
 	ps pageState
 
+	plug *plugViewState // a plug-in's window: its own place in the controls
+
 	last   viewMsg // the frame last sent, to send only a changed one
 	closed atomic.Bool
 
@@ -92,11 +94,14 @@ func (s *viewServer) join(conn *viewConn) {
 	}
 	p, ok := viewPageNamed(m.Page)
 	if !ok {
-		conn.send(viewMsg{Kind: "bye", Text: "susynth-glicol has no page " + m.Page + " to show (it has " + viewPageNames() + ")"})
+		conn.send(viewMsg{Kind: "bye", Text: "susynth has no page " + m.Page + " to show (it has " + viewPageNames() + ")"})
 		conn.c.Close()
 		return
 	}
 	v := &viewer{page: p, conn: conn, w: m.W, h: m.H, wake: make(chan struct{}, 1)}
+	if name, ok := strings.CutPrefix(p.name, plugViewPrefix); ok {
+		v.plug = &plugViewState{ps: pageState{plug: name}}
+	}
 	s.mu.Lock()
 	s.viewers = append(s.viewers, v)
 	s.mu.Unlock()
@@ -223,6 +228,22 @@ func (a *App) drawView(v *viewer, w, h int) viewMsg {
 		})
 	case "log":
 		a.drawLog(f, 0, 0, w, h)
+	default:
+		if v.plug != nil {
+			if a.plugs == nil {
+				f.text(0, 2, "plug-ins cannot run in this susynth", a.th.Muted, w)
+				break
+			}
+			// a column in, so ▸ and a space come before the chosen control
+			inner := newFrame(w-1, h+1, a.th.Base)
+			a.drawPlugView(inner, v.plug, w-1, h, &m)
+			rows := inner.unshade(a.th.CursorRow.bg)
+			f.blit(inner, 1)
+			for y := range rows {
+				rows[y]++
+			}
+			f.mark(rows, cell{'▸', a.th.Title})
+		}
 	}
 	f.mark(f.unshade(a.th.CursorRow.bg), cell{'▸', a.th.Title})
 	m.Cells = make([]vCell, 0, w*h)
@@ -241,6 +262,10 @@ func (a *App) viewKeyPressed(v *viewer, k key) {
 		case 'p', 'g', 'r':
 			a.ctrlKey(k.r)
 		}
+		return
+	}
+	if v.plug != nil && a.plugs != nil && k.kind != kPaste {
+		a.plugViewKey(v.plug, k)
 		return
 	}
 	if k.kind == kEsc || k.kind == kPaste {

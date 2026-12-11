@@ -263,7 +263,20 @@ func (a *App) layoutSection() mint.Section {
 			},
 		}))
 	}
-
+	for _, pv := range a.plugSetRows() { // the set's plug-ins, each with its controls
+		p := viewPage{plugViewPrefix + pv.Name, pv.Name}
+		wins = append(wins, mint.Action(mint.ActionOpts{
+			ID:    "win:" + p.name,
+			Label: pv.Name + " (plug-in)",
+			Hint:  "w on Plug-ins",
+			Does:  func() string { return "opens " + pv.Name + "'s controls in a window of its own" },
+			OnActivate: func(c *mint.Ctx) {
+				a.ctx = c
+				defer func() { a.ctx = nil }()
+				a.askOpenView(p)
+			},
+		}))
+	}
 	wins = append(wins, mint.Note("a window takes its page's keys; q closes it"))
 	rows := append([]mint.Row{mint.Heading("BESIDE THE CODE")}, pane...)
 	rows = append(rows, mint.Spacer(), mint.Heading("A NEW WINDOW"))

@@ -1,0 +1,52 @@
+package glicol
+
+import "testing"
+
+func TestPlugs(t *testing.T) {
+	code := "// bpm 100\n// lead plays Surge XT\n  //  pad plays Vital preset Warm Pad  \n// lead through Dragonfly Room Reverb\n" +
+		"lead: seq 60 >> sawsynth 0.01 0.3 // plays nothing\n// this plays a part\n//lead through  Valhalla Delay"
+	got := Plugs(code)
+	want := []PlugUse{
+		{Chain: "lead", Name: "Surge XT", Line: 2},
+		{Chain: "pad", Name: "Vital", Preset: "Warm Pad", Line: 3},
+		{Chain: "lead", Effect: true, Name: "Dragonfly Room Reverb", Line: 4},
+		{Chain: "this", Name: "a part", Line: 6},
+		{Chain: "lead", Effect: true, Name: "Valhalla Delay", Line: 7},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if l := PlugLine("pad", "Vital", false, "Warm Pad"); l != "// pad plays Vital preset Warm Pad" {
+		t.Error(l)
+	}
+	if l := PlugLine("lead", "Valhalla Delay", true, ""); l != "// lead through Valhalla Delay" {
+		t.Error(l)
+	}
+	for _, u := range Plugs(PlugLine("drums", "Kick 2", false, "")) {
+		if u.Chain != "drums" || u.Name != "Kick 2" {
+			t.Errorf("a line made is read back: %+v", u)
+		}
+	}
+}
+
+func TestPlugSets(t *testing.T) {
+	code := "// set \"Surge XT\" \"Filter 1 Cutoff\" 0.42\nlead: seq 60\n  // set \"Dexed\" \"Volume\" -3e-1  \n// set Dexed Volume 1\n" + PlugSetLine("Room", "Mix", 0.25)
+	got := PlugSets(code)
+	want := []PlugSet{{"Surge XT", "Filter 1 Cutoff", 0.42, 1}, {"Dexed", "Volume", -0.3, 3}, {"Room", "Mix", 0.25, 5}}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if len(Plugs(code)) != 0 {
+		t.Error("a set comment is not a plays or through comment")
+	}
+}

@@ -6,7 +6,7 @@ import (
 )
 
 // The pane beside the code on the Play page shows one tool at a time:
-// Tracks, the piano roll, the Mixer, the log or Sounds. Alt+r
+// Tracks, the piano roll, the Mixer, the log, Sounds or Plug-ins. Alt+r
 // then a number chooses one (the first four are numbered as Alt+v's
 // windows), and Alt+r then + or - steps through them. Alt+c gives the
 // pane the keys, for the tools that take them, and Esc gives them back.
@@ -29,6 +29,7 @@ var sideTools = []sideTool{
 	{sideMixer, "Mixer", true},
 	{sideLog, "Log", false},
 	{sideSounds, "Sounds", true},
+	{sidePlugins, "Plug-ins", true},
 }
 
 func toolOf(s sidePane) (int, sideTool) {
@@ -155,6 +156,8 @@ func (a *App) sideToolKey(k key) {
 			a.mixerKey(k)
 		case sideSounds:
 			a.soundsKey(k)
+		case sidePlugins:
+			a.sidePlugKey(k)
 		}
 	})
 }
@@ -165,7 +168,12 @@ func (a *App) sideHints() string {
 	case sideMixer:
 		return "arrows move  u mute  s solo  , . filter  0 unity  Tab master  Esc back"
 	case sideSounds:
-		return "↑↓ select  ⏎ insert  ←→ fold  Esc back"
+		return "↑↓ select  ⏎ preview  ←→ fold  i insert  Esc back"
+	case sidePlugins:
+		if a.sideps.plug != "" {
+			return plugPanelHints(a.sideps.presets, "⌫ back  Esc editor")
+		}
+		return "↑↓ select  ⏎ controls  w window  p play  Esc back"
 	}
 	return tracksHints
 }
@@ -237,5 +245,109 @@ func (a *App) soundsKey(k key) {
 		}
 	case k.kind == kEnter || isRune(' ') || isRune('i'):
 		a.insertExample(row.item)
+	}
+}
+
+// ---- Plug-ins in the pane --------------------------------------------------
+//
+// The pane lists the plug-ins the set plays, and one's controls. The
+// Plug-ins page (Alt+m) has the rest: every installed plug-in, presets,
+// searching.
+
+func (a *App) drawSidePlugins(f *frame, w, h int) {
+	th := a.th
+	line := func(y int, s string, st style) { f.text(0, y, s, st, w) }
+	if a.plugs == nil {
+		why := a.plugWhy
+		if why == "" {
+			why = "plug-ins have not been started"
+		}
+		line(2, "plug-ins cannot run here:", th.Muted)
+		line(2, why, th.Muted)
+		return
+	}
+	vis := h - 2
+	list := func(n int, row func(i, y int, bg int32)) {
+		a.ps.sel = max(0, min(a.ps.sel, n-1))
+		a.ps.top = trackWindow(a.ps.top, a.ps.sel, n, vis)
+		for r := 0; r < vis && a.ps.top+r < n; r++ {
+			i, y := a.ps.top+r, 2+r
+			bg := th.Base.bg
+			if i == a.ps.sel && a.tp.focus {
+				bg = th.CursorRow.bg
+				f.fill(0, y, w, 1, th.CursorRow)
+			}
+			row(i, y, bg)
+		}
+	}
+	if a.ps.plug == "" {
+		ps := a.plugSetRows()
+		if len(ps) == 0 {
+			line(1, "the set plays no plug-ins", th.Muted)
+			line(2, `// lead plays NAME plays one;`, th.Muted)
+			line(3, "Alt+m › Plug-ins lists every one installed", th.Muted)
+			return
+		}
+		line(1, "in the set", style{fg: th.Pane.fg, bg: th.Base.bg, bold: true})
+		v := a.eng.Snapshot()
+		list(len(ps), func(i, y int, bg int32) {
+			p := ps[i]
+			x := f.text(0, y, p.Name, style{fg: th.Text.fg, bg: bg}, w)
+			by := loopsPlaying(v, p.Name)
+			if p.State != "ready" || p.Crashes > 0 || p.Late > 0 {
+				by = plugStatus(p) // how it is doing, when that is news
+			}
+			f.text(x+2, y, by, style{fg: th.Muted.fg, bg: bg}, w-x-2)
+		})
+		return
+	}
+	if a.ps.presets {
+		line(1, "Presets of "+a.ps.plug, style{fg: th.Pane.fg, bg: th.Base.bg, bold: true})
+		a.drawPlugPanel(f, 2, w, h-2, a.tp.focus)
+		return
+	}
+	a.drawPlugPanel(f, 1, w, h-1, a.tp.focus)
+}
+
+// sidePlugKey is a key on the Plug-ins pane.
+func (a *App) sidePlugKey(k key) {
+	isRune := func(r rune) bool { return k.kind == kRune && !k.alt && k.r == r }
+	if a.plugs == nil {
+		return
+	}
+	if a.ps.plug != "" { // one plug-in's controls, or its presets
+		switch {
+		case k.kind == kBackspace:
+			if a.ps.presets {
+				a.ps.presets, a.ps.sel, a.ps.top = false, 0, 0
+			} else {
+				a.ps.plug, a.ps.sel, a.ps.top = "", a.ps.plugAt, 0
+			}
+		case isRune('w'):
+			a.openPlugView(a.ps.plug)
+		case k.kind == kEnter && !a.ps.presets:
+			if c, ask := a.plugEnter(); ask {
+				a.askControl(a.ps.plug, c)
+			}
+		default:
+			a.plugPanelKey(k)
+		}
+		return
+	}
+	ps := a.plugSetRows()
+	a.ps.sel = moveSel(a.ps.sel, len(ps), k)
+	if a.ps.sel < 0 || a.ps.sel >= len(ps) {
+		return
+	}
+	name := ps[a.ps.sel].Name
+	switch {
+	case k.kind == kEnter, k.kind == kRight:
+		a.ps.plugAt = a.ps.sel
+		a.ps.plug, a.ps.sel, a.ps.top, a.ps.find = name, 0, 0, ""
+		a.wantPlug(name)
+	case isRune('w'):
+		a.openPlugView(name)
+	case isRune('p'):
+		a.auditionPlug(name)
 	}
 }

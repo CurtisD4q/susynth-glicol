@@ -97,30 +97,39 @@ type App struct {
 	lineEdits []lineEdit  // edits that moved lines, for lighting up code that plays
 	runEpoch  map[int]int // run id -> len(lineEdits) when it ran
 
-	oscIn      *osc.Server      // OSC in, when on (outputs.go)
-	lnk        *link.Link       // the Link session, when Link is on (outputs.go)
-	lnkPlaying bool             // the session's transport as last acted on
-	dropSeen   int              // dropouts the bottom band has seen
-	dropAt     time.Time        // when it saw the last
-	dropSaid   engine.DropCause // the cause it last explained, and when
-	dropSaidAt time.Time
-	setFile    string        // the file the set was read from or saved to, when there is one
-	feed       *audio.Feed   // live audio input, when on (outputs.go)
-	inLate     time.Duration // how late live input reaches a recording
-	inLateAt   time.Time
-	midiIn     io.Closer         // MIDI input, when on (outputs.go)
-	midiPorts  func() []string   // the devices it is listening to
-	midiCC     chan midi.Message // control changes waiting for the next frame
-	learning   string            // MIDI learn: the target waiting for a knob to move
-	midiInPath string
-	oscInPort  int
-	seq        *live.Seq
-	seqCancel  context.CancelFunc
-	waitToast  bool
-	clipboard  string // what ^C or ^X copied last
-	side       sidePane
-	laterMsgs  chan laterMsg
-	marks      map[int]bool
+	oscIn       *osc.Server      // OSC in, when on (outputs.go)
+	lnk         *link.Link       // the Link session, when Link is on (outputs.go)
+	lnkPlaying  bool             // the session's transport as last acted on
+	dropSeen    int              // dropouts the bottom band has seen
+	dropAt      time.Time        // when it saw the last
+	dropSaid    engine.DropCause // the cause it last explained, and when
+	dropSaidAt  time.Time
+	setFile     string        // the file the set was read from or saved to, when there is one
+	feed        *audio.Feed   // live audio input, when on (outputs.go)
+	inLate      time.Duration // how late live input reaches a recording
+	inLateAt    time.Time
+	midiIn      io.Closer         // MIDI input, when on (outputs.go)
+	midiPorts   func() []string   // the devices it is listening to
+	midiCC      chan midi.Message // control changes waiting for the next frame
+	learning    string            // MIDI learn: the target waiting for a knob to move
+	midiInPath  string
+	oscInPort   int
+	seq         *live.Seq
+	seqCancel   context.CancelFunc
+	waitToast   bool
+	clipboard   string // what ^C or ^X copied last
+	side        sidePane
+	laterMsgs   chan laterMsg
+	marks       map[int]bool
+	plugs       plugSession                // plug-ins, when they can run here
+	plugWhy     string                     // why they cannot, otherwise
+	plugTouched bool                       // a plug-in's sound was changed by hand since the set was opened
+	plugFavs    map[string]map[string]bool // each plug-in's favourite controls, kept with the set
+	asking      *plugAsk                   // the control a value is being typed for
+	plugModels  map[string]*plugModelEntry // each plug-in's controls, laid out
+	plugGen     int                        // goes up when a layout must be made again
+	plugFold    map[string]map[string]bool // groups opened or closed by hand, by plug-in
+	plugOver    map[string]plugOverride    // what the person changed of a plug-in's layout
 
 	log       []logLine // session log: errors, puts, cues, what you did
 	logOff    int       // lines above the newest; 0 keeps the latest in view
@@ -181,6 +190,7 @@ func Run(o Options) error {
 	sctx, scancel := context.WithCancel(context.Background())
 	a.seqCancel = scancel
 	a.seq.Start(sctx)
+	a.applyPlugins()
 	a.applyLink()
 	a.loadInitial(o, first)
 	a.applyLowBuffer()
@@ -249,6 +259,10 @@ func (a *App) shutdown() {
 	a.seqCancel()
 	if a.lnk != nil {
 		a.lnk.Stop()
+	}
+	if a.plugs != nil {
+		a.eng.SetPlugins(nil)
+		a.plugs.Close()
 	}
 	if a.oscIn != nil {
 		a.oscIn.Close()
@@ -426,7 +440,7 @@ func (a *App) handleKey(k key) {
 			case sideTracks:
 				a.tracksKey(k)
 				return
-			case sideMixer, sideSounds:
+			case sideMixer, sideSounds, sidePlugins:
 				a.sideToolKey(k)
 				return
 			}
@@ -871,6 +885,13 @@ func (a *App) promptKey(k key) {
 // finishPrompt acts on what was typed for a question of this kind.
 func (a *App) finishPrompt(kind, name string) {
 	switch kind {
+	case "plugval":
+		a.typedControl(name)
+		return
+	case "plugfind": // nothing typed shows everything again
+		a.ps.find, a.ps.sel = name, 0
+		a.reopen()
+		return
 	case "viewterm":
 		a.cfg.ViewTerm = strings.TrimSpace(name)
 		a.saveConfig()
@@ -890,6 +911,11 @@ func (a *App) finishPrompt(kind, name string) {
 	case "midiin":
 		a.cfg.MidiIn = name
 		a.applyOutputs()
+		a.saveConfig()
+		return
+	case "plugindirs":
+		a.cfg.PluginDirs = strings.TrimSpace(name)
+		a.applyPlugins()
 		a.saveConfig()
 		return
 	case "oscinport":
@@ -949,6 +975,7 @@ func (a *App) saveSet(name string) {
 	}
 	a.setName, a.dirty = strings.TrimSuffix(name, ".glicol"), false
 	a.setFile = p
+	a.savePlugSounds(p)
 	a.say("saved "+p, false)
 }
 
@@ -968,7 +995,8 @@ func (a *App) loadSet(name string) {
 	a.setName, a.dirty = strings.TrimSuffix(name, ".glicol"), false
 	a.errs, a.marks = nil, map[int]bool{}
 	a.setFile = p
-	a.say("loaded "+a.setName+" — Alt+Enter runs it", false)
+	a.keepPlugSounds(p)
+	a.say("loaded "+a.setName+" — ^E runs a block, Alt+Enter runs everything", false)
 }
 
 func (a *App) listSets() string {

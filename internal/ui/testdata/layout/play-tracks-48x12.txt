@@ -5,7 +5,7 @@
    4                       │ •·····◆·········
    5   >> mul 0.3          │ 3 hats    ··· MS
    6 // the end            │ •·····◆·········
-                           │ 4 keys    █▉· MS
+                           │ 4 keys    ██▏ MS
                            │ •·····◆·········
                            │
   play  ▶ 60  1 ○●○○  rec off         no audio
