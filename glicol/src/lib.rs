@@ -308,8 +308,9 @@ pub extern "C" fn gl_taps() -> *const f32 {
 }
 
 /// Adds a sample that `sp` can play by name (`sp \name`). `data` holds
-/// `floats` 32-bit floats, interleaved when there are two channels. The
-/// sample stays for as long as the engine does.
+/// `floats` 32-bit floats: with two channels, the whole left channel and
+/// then the whole right one, as Glicol's sampler reads them. The sample
+/// stays for as long as the engine does.
 ///
 /// # Safety
 /// `name` must point to `name_len` bytes of UTF-8, and `data` to `floats`

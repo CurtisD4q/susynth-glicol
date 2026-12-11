@@ -168,3 +168,24 @@ func TestAChangeWaitsForTheBarAndStopStartsAgain(t *testing.T) {
 		t.Fatalf("after running again: tracks %v", got)
 	}
 }
+
+func TestSonicPiSamplesPlayInGlicol(t *testing.T) {
+	out, notes, _ := render(t, `kick: seq 60 _ 60 _ >> sp \bd_haus >> mul 0.8`, 1.5)
+	for _, n := range notes {
+		if n.Kind == "err" {
+			t.Fatalf("%+v", n)
+		}
+	}
+	// at 120 bpm a bar is 2 s: the kicks fall at 0 and 1 s
+	first, second, between := peak(out[:2*4800]), peak(out[2*48000:2*52800]), peak(out[2*30000:2*46000])
+	if first < 0.2 || second < 0.2 || between > first/3 {
+		t.Fatalf("kicks %v and %v, between them %v", first, second, between)
+	}
+}
+
+func TestAMissingSampleIsNamedOnItsLine(t *testing.T) {
+	_, notes, _ := render(t, "a: sin 440 >> mul 0.1\nb: seq 60 >> sp \\no_such_thing", 0.1)
+	if len(notes) != 1 || notes[0].Kind != "err" || notes[0].Line != 2 || !strings.Contains(notes[0].Text, `\no_such_thing`) {
+		t.Fatalf("%+v", notes)
+	}
+}

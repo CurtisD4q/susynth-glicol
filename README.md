@@ -10,8 +10,9 @@ Glicol's own engine put in: Glicol, written in Rust, compiled to WebAssembly and
 a change is taken in at the next bar, as Glicol does it. The editor colours Glicol, says what
 is wrong with code in plain words, and its Sounds, Help and Settings pages are Glicol's.
 
-Not there yet: `sp` and your own samples (Glicol can play samples; they are not connected),
-starting on a Link session's bar line, and a release. The piano roll, plug-ins and the
+Glicol's `sp` plays Sonic Pi's samples, which come with the program (`sp \bd_haus`), and
+the banks in your samples folder (`sp \mybank`, `sp \mybank_2` for its third file). Not
+there yet: starting on a Link session's bar line, and a release. The piano roll, plug-ins and the
 Perform page are put away, because Glicol sends no notes; their code is still in the tree.
 
 ```sh

@@ -17,9 +17,11 @@ type feed struct {
 	mu sync.Mutex
 	vm *glicolvm.VM // nil until Glicol has started
 
-	on      bool    // playing
-	clear   bool    // forget the code and start the clock again, before the next block
-	code    *string // new code for the next block
+	on      bool     // playing
+	clear   bool     // forget the code and start the clock again, before the next block
+	code    *string  // new code for the next block
+	samples []sample // the samples it names
+	has     map[string]bool
 	order   []string
 	bpm     float64
 	sentBPM float64
@@ -41,7 +43,7 @@ func (f *feed) setVM(vm *glicolvm.VM) {
 	if f.vm != nil {
 		f.vm.Close()
 	}
-	f.vm, f.sentAny, f.seen, f.err = vm, false, 0, nil
+	f.vm, f.sentAny, f.seen, f.err, f.has = vm, false, 0, nil, nil
 	f.mu.Unlock()
 }
 
@@ -67,11 +69,11 @@ func (f *feed) setWaitBar(wait bool) {
 	f.mu.Unlock()
 }
 
-// setCode leaves code for the next block. The order its chains are written
-// in is the order of the tracks.
-func (f *feed) setCode(code string) {
+// setCode leaves code for the next block, with the samples it names. The
+// order its chains are written in is the order of the tracks.
+func (f *feed) setCode(code string, samples []sample) {
 	f.mu.Lock()
-	f.code, f.order = &code, glicol.Heard(code)
+	f.code, f.order, f.samples = &code, glicol.Heard(code), samples
 	f.mu.Unlock()
 }
 
@@ -184,6 +186,18 @@ func (f *feed) prepare() error {
 	if f.code != nil {
 		code := *f.code
 		f.code = nil
+		if f.has == nil {
+			f.has = map[string]bool{}
+		}
+		for _, sm := range f.samples {
+			if !f.has[sm.name] {
+				if err := f.vm.AddSample(sm.name, sm.left, sm.right, sm.rate); err != nil {
+					return err
+				}
+				f.has[sm.name] = true
+			}
+		}
+		f.samples = nil
 		// The trial Glicol has already taken this code, so a refusal here
 		// is not expected; if there is one, what plays carries on.
 		if err := f.vm.Update(code); err != nil {

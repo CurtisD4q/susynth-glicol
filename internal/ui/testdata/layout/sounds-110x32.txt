@@ -2,29 +2,29 @@
   ▾ Oscillators                                                                                             █
     sin                  a sine wave; its number is the pitch in Hz, or a ~chain                    i insert█
     saw                  a sawtooth wave, bright and buzzy                                          i insert█
-    squ                  a square wave, hollow                                                      i insert█
-    tri                  a triangle wave, soft                                                      i insert█
-    noise                white noise; its number is the seed                                        i insert█
-    imp                  a click, this many times a second                                          i insert█
-                                                                                                            █
-  ▾ Sequences                                                                                               █
-    seq                  one bar of steps: MIDI notes and _ rests; 60_62 splits a step in two       i insert█
-    choose               picks one of its notes each time a seq plays ~a; a note twice is twice a…  i insert█
-    speed                plays a seq faster: 2.0 is two bars in one                                 i insert█
-                                                                                                            █
-  ▾ Synths                                                                                                  █
-    sawsynth             a saw note for each step of a seq; attack and decay in seconds             i insert█
-    squsynth             a square note for each step of a seq                                       i insert█
-    trisynth             a triangle note for each step of a seq                                     i insert█
-                                                                                                            █
-  ▾ Drums                                                                                                   █
+    squ                  a square wave, hollow                                                      i insert│
+    tri                  a triangle wave, soft                                                      i insert│
+    noise                white noise; its number is the seed                                        i insert│
+    imp                  a click, this many times a second                                          i insert│
+                                                                                                            │
+  ▾ Sequences                                                                                               │
+    seq                  one bar of steps: MIDI notes and _ rests; 60_62 splits a step in two       i insert│
+    choose               picks one of its notes each time a seq plays ~a; a note twice is twice a…  i insert│
+    speed                plays a seq faster: 2.0 is two bars in one                                 i insert│
+    sp                   plays a sample for each step of a seq: \name (the Samples group lists th…  i insert│
+                                                                                                            │
+  ▾ Synths                                                                                                  │
+    sawsynth             a saw note for each step of a seq; attack and decay in seconds             i insert│
+    squsynth             a square note for each step of a seq                                       i insert│
+    trisynth             a triangle note for each step of a seq                                     i insert│
+                                                                                                            │
+  ▾ Drums                                                                                                   │
     bd                   a kick drum for each step of a seq; its number is the decay in seconds     i insert│
     sn                   a snare for each step of a seq                                             i insert│
     hh                   a hi-hat for each step of a seq                                            i insert│
                                                                                                             │
   ▾ Effects                                                                                                 │
     lpf                  low-pass filter: cutoff in Hz (or a ~chain), then Q                        i insert│
-    hpf                  high-pass filter: cutoff in Hz, then Q                                     i insert│
 
   the sound itself: a wave at a pitch in Hz
   Enter or ←→ opens and folds this group

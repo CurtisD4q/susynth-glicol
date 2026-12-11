@@ -56,8 +56,9 @@ type Seq struct {
 	// trial is a second Glicol that takes every change first, and plays a
 	// moment of it: code that is wrong, or that makes Glicol itself fail,
 	// never reaches the one that is heard.
-	trialMu sync.Mutex
-	trial   *glicolvm.VM
+	trialMu  sync.Mutex
+	trial    *glicolvm.VM
+	trialHas map[string]bool // the samples the trial Glicol has
 
 	feed *feed
 
@@ -349,13 +350,25 @@ func (s *Seq) StopOld() {}
 // panNumber is the one way known to make Glicol 0.13.5 fail outright.
 var panNumber = regexp.MustCompile(`\bpan\s+[-+]?[0-9.]`)
 
-// try gives the code to the trial Glicol and plays a moment of it. The
-// error is a *glicolvm.Error when Glicol refused the code.
-func (s *Seq) try(code string, play bool) error {
+// try gives the code, and the samples it names, to the trial Glicol and
+// plays a moment of it. The error is a *glicolvm.Error when Glicol refused
+// the code.
+func (s *Seq) try(code string, samples []sample, play bool) error {
 	s.trialMu.Lock()
 	defer s.trialMu.Unlock()
 	if s.trial == nil {
 		return errors.New("Glicol is not running")
+	}
+	if s.trialHas == nil {
+		s.trialHas = map[string]bool{}
+	}
+	for _, sm := range samples {
+		if !s.trialHas[sm.name] {
+			if err := s.trial.AddSample(sm.name, sm.left, sm.right, sm.rate); err != nil {
+				return &glicolvm.Error{Text: err.Error()}
+			}
+			s.trialHas[sm.name] = true
+		}
 	}
 	err := s.trial.Update(code)
 	var refused *glicolvm.Error
@@ -372,6 +385,7 @@ func (s *Seq) try(code string, play bool) error {
 	// Glicol itself failed. That trial is finished: start another.
 	s.trial.Close()
 	s.trial, _ = s.newVM()
+	s.trialHas = nil
 	why := "Glicol cannot play this: it fails on it (" + firstLine(err.Error()) + ")"
 	if panNumber.MatchString(code) {
 		why = "Glicol 0.13.5 fails on pan with a number. Give it a chain instead: pan ~p, with ~p: sig 0.5 on a line of its own"
@@ -393,7 +407,13 @@ func refusal(code string, err error) Note {
 }
 
 func (s *Seq) run(id int, code string) {
-	if err := s.try(code, true); err != nil {
+	samples, missing := s.samplesFor(code)
+	if missing != nil {
+		missing.RunID = id
+		s.note(*missing)
+		return
+	}
+	if err := s.try(code, samples, true); err != nil {
 		n := refusal(code, err)
 		n.RunID = id
 		s.note(n)
@@ -412,7 +432,7 @@ func (s *Seq) run(id int, code string) {
 	}
 	s.running = true
 	s.mu.Unlock()
-	s.feed.setCode(code)
+	s.feed.setCode(code, samples)
 	if !was {
 		// Glicol's clock starts on the sample the engine's first bar does.
 		s.Eng.PlayThen(s.feed.start)
@@ -458,7 +478,11 @@ func (s *Seq) Check(code string) []Note {
 	if err := s.Err(); err != nil {
 		return []Note{{Kind: "err", Text: err.Error()}}
 	}
-	if err := s.try(code, true); err != nil {
+	samples, missing := s.samplesFor(code)
+	if missing != nil {
+		return []Note{*missing}
+	}
+	if err := s.try(code, samples, true); err != nil {
 		return []Note{refusal(code, err)}
 	}
 	return nil

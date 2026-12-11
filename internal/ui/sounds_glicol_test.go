@@ -13,7 +13,17 @@ func TestEverySoundsExamplePlays(t *testing.T) {
 		t.Skip("starts Glicol for each example")
 	}
 	cache := t.TempDir()
-	for _, n := range glicolNodes {
+	examples := glicolNodes
+	// and two of Sonic Pi's samples, as the Samples group writes them
+	for _, it := range testApp().sounds() {
+		if it.group == "Samples" && (it.name == "loop_amen" || it.name == "drum_cymbal_closed") {
+			examples = append(examples, struct{ group, name, desc, example string }{it.group, it.name, it.desc, it.example})
+		}
+	}
+	if len(examples) != len(glicolNodes)+2 {
+		t.Fatal("the Samples group lacks loop_amen or drum_cymbal_closed")
+	}
+	for _, n := range examples {
 		var peak float32
 		notes, err := live.Render(engine.New(), cache, n.example, 2, func(b []float32) error {
 			for _, x := range b {

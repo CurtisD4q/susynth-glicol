@@ -190,6 +190,7 @@ var glicolNodes = []struct{ group, name, desc, example string }{
 	{"Mixing", "pan", "stereo place, -1 left to 1 right; give it a ~chain (pan with a number fails in Glicol 0.13.5)", "wide: sin 330 >> mul 0.2 >> pan ~p\n~p: sin 0.3"},
 	{"Mixing", "sig", "a steady number, as a chain", "left: sin 330 >> mul 0.2 >> pan ~p\n~p: sig -0.7"},
 	{"Mixing", "mix", "adds ~chains together", "both: mix ~a ~b >> mul 0.1\n~a: sin 220\n~b: sin 330"},
+	{"Sequences", "sp", "plays a sample for each step of a seq: \\name (the Samples group lists them)", "beat: seq 60 _ 60 60 >> sp \\bd_haus >> mul 0.8"},
 }
 
 // sounds lists everything on the Sounds page, in group order.
@@ -198,7 +199,42 @@ func (a *App) sounds() []soundItem {
 	for _, n := range glicolNodes {
 		out = append(out, soundItem{name: n.name, group: n.group, desc: n.desc, example: n.example})
 	}
+	for _, name := range synth.BuiltinSamples() {
+		out = append(out, soundItem{name: name, group: "Samples", desc: sampleDesc(name),
+			example: sampleChain(name) + ": seq 60 _ _ _ >> sp \\" + name + " >> mul 0.8"})
+	}
+	for _, b := range synth.Banks() {
+		desc := fmt.Sprintf("%s, %.1fs — \\%s is the first, \\%s_1 the second", txt.Count(len(b.Samples), "file"), b.Seconds(), b.Name, b.Name)
+		out = append(out, soundItem{name: b.Name, group: "Sample banks", desc: desc,
+			example: sampleChain(b.Name) + ": seq 60 _ _ _ >> sp \\" + b.Name + " >> mul 0.8"})
+	}
 	return out
+}
+
+// sampleDesc says how long a sample is.
+func sampleDesc(name string) string {
+	if secs, ok := synth.SampleSeconds(name); ok {
+		return fmt.Sprintf("Sonic Pi's sample, %.2fs", secs)
+	}
+	return "Sonic Pi's sample"
+}
+
+// sampleChain is a chain name for a sample's example: Glicol's names are
+// lower case letters, digits and _.
+func sampleChain(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9' && b.Len() > 0, r == '_' && b.Len() > 0:
+			b.WriteRune(r)
+		case b.Len() > 0:
+			b.WriteRune('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "sample"
+	}
+	return b.String()
 }
 
 // soundGroups orders the Sounds page's drop-downs.
@@ -209,6 +245,8 @@ var soundGroups = []struct{ name, blurb string }{
 	{"Drums", "after a seq: a drum for each step"},
 	{"Effects", "after a sound: filters, reverb, echo, envelopes"},
 	{"Mixing", "levels, stereo, and chains that move other chains"},
+	{"Samples", "Sonic Pi's samples, played with sp \\name after a seq"},
+	{"Sample banks", "your WAV folders in the samples folder: \\bank, or \\bank_2 for its third file"},
 }
 
 func groupOf(it soundItem) string { return it.group }
@@ -508,6 +546,7 @@ var helpLines = []helpLine{
 	{key: "noise 42  imp 4", text: "noise (with a seed) and clicks a second"},
 	{key: "lpf 800.0 1.0  hpf", text: "filters: cutoff in Hz (or a ~chain), then Q"},
 	{key: "plate 0.3", text: "reverb; delayms 375 delays a chain, for echoes mixed in with mix ~a ~b"},
+	{key: "seq 60 _ 60 >> sp \\bd_haus", text: "a sample for each step: Sonic Pi's samples, or \\bank (\\bank_2 its third file) from your samples folder"},
 	{key: "mul  add  sig  pan ~p", text: "levels and ranges; pan needs a ~chain (pan with a number fails in Glicol 0.13.5)"},
 	{key: "// bpm 140", text: "the tempo, in a comment of its own (Glicol has no word for it); 120 if none"},
 	{key: "// anything", text: "a comment"},

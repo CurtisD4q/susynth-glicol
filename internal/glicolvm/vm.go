@@ -194,11 +194,17 @@ func (v *VM) SetBPM(bpm float64) error {
 	return err
 }
 
-// AddSample makes a sample playable by name (`sp \name`). data is
-// interleaved when channels is 2.
-func (v *VM) AddSample(name string, data []float32, channels, sampleRate int) error {
-	if len(data) == 0 || (channels != 1 && channels != 2) {
-		return fmt.Errorf("sample %s: need one or two channels of sound", name)
+// AddSample makes a sample playable by name (sp \name). right is nil for
+// a mono sample. Glicol keeps its own copy for as long as the engine runs.
+func (v *VM) AddSample(name string, left, right []float32, sampleRate int) error {
+	if len(left) < 4 || (right != nil && len(right) != len(left)) {
+		return fmt.Errorf("sample %s: too short, or its channels differ in length", name)
+	}
+	// Glicol holds a stereo sample as the left channel, then the right.
+	data, channels := left, 1
+	if right != nil {
+		data, channels = make([]float32, 0, 2*len(left)), 2
+		data = append(append(data, left...), right...)
 	}
 	np, err := v.put([]byte(name))
 	if err != nil {

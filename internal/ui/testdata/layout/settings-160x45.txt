@@ -14,11 +14,11 @@
     MIDI clock                                                                                                                                         ‹ off ›
     MIDI input                                                                                                                                         ‹ off ›
     MIDI learn                                                                                                                              ‹ nothing learnt ›
+    Samples                                                                                                                               ‹ 0 banks, 0 files ›
     Reopen last set                                                                                                                                    ‹ off ›
     Screen refresh                                                                                                                                    ‹ 0 Hz ›
     Play page                                                                                                                              ‹ code and a tool ›
     Viewer terminal                                                                                                                       ‹ auto: none found ›
-
 
 
 

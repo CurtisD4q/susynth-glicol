@@ -62,7 +62,10 @@ List the sample banks found in the samples folder.
 .B "samples packs"
 lists free sample libraries, and
 .BI "samples install" " NAME"
-downloads one. Glicol cannot play them yet.
+downloads one. Glicol plays a bank with
+.BR "sp \\bank" ,
+and its third file with
+.BR "sp \\bank_2" .
 .TP
 .B devices
 List the audio outputs and MIDI devices found.
@@ -200,8 +203,14 @@ a drum.
 .B "// bpm 140"
 The tempo, in a comment on a line of its own: Glicol has no word for it. A set
 without one plays at the tempo in Settings (120 to begin with).
+.TP
+.B "beat: seq 60 _ 60 60 >> sp \\bd_haus"
+A sample for each step:
+.B sp
+plays one of Sonic Pi's samples, which come with the program, or a bank from your
+samples folder.
 .PP
-The Sounds page lists every node, with an example that plays as it is.
+The Sounds page lists every node and sample, with an example that plays as it is.
 .B pan
 takes a chain, as in
 .B "pan ~p"
@@ -243,7 +252,9 @@ Quit, asking first if there are unsaved changes.
 .I ~/.local/share/susynth\-glicol/
 Sets (as
 .I .glicol
-files) and recordings.
+files), recordings, and the samples folder: one sub\-folder of
+.I .wav
+files for each bank.
 .TP
 .I ~/.config/susynth\-glicol/
 Settings and learnt MIDI knobs (macOS:
@@ -256,7 +267,7 @@ Deleting it is safe: it is made again.
 .SH ENVIRONMENT
 .TP
 .B SUSYNTH_DATA
-The folder for sets and recordings.
+The folder for sets, recordings and samples.
 .TP
 .B SUSYNTH_CONFIG
 The folder for settings.

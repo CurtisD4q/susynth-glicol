@@ -1,0 +1,47 @@
+package synth
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// GlicolSample finds the sound a Glicol sp node names (sp \name): one of
+// Sonic Pi's samples that susynth carries (\bd_haus, \loop_amen), the first
+// file of a bank in the samples folder (\kicks), or another of its files
+// by number (\kicks_2 is the third). It is read from disk or decoded the
+// first time. It returns nil, nil when there is no such sound.
+func GlicolSample(name string) (*Sample, error) {
+	if _, ok := builtinInfo()[name]; ok {
+		key, err := builtinKey(name)
+		if err != nil {
+			return nil, err
+		}
+		return loaded1(key, 0)
+	}
+	if findSample(name, 0) != nil {
+		return loaded1(name, 0)
+	}
+	if i := strings.LastIndexByte(name, '_'); i > 0 {
+		if n, err := strconv.Atoi(name[i+1:]); err == nil && n >= 0 {
+			reg.RLock()
+			b := reg.banks[strings.ToLower(name[:i])]
+			reg.RUnlock()
+			if b != nil && n < len(b.Samples) {
+				return loaded1(name[:i], n)
+			}
+		}
+	}
+	return nil, nil
+}
+
+func loaded1(bank string, idx int) (*Sample, error) {
+	s := findSample(bank, idx)
+	if s == nil {
+		return nil, nil
+	}
+	if err := s.ensure(); err != nil {
+		return nil, fmt.Errorf("sample %s: %w", bank, err)
+	}
+	return s, nil
+}

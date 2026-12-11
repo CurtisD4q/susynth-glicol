@@ -43,3 +43,11 @@ func TestBPM(t *testing.T) {
 		t.Fatal("5000 is no tempo")
 	}
 }
+
+func TestSamples(t *testing.T) {
+	code := "kick: seq 60 >> sp \\bd_haus\n// sp \\not_this\nloop: seq 60 _ >> sp \\loop_amen >> mul 0.5\nk2: seq _ 60 >> sp \\bd_haus\n"
+	want := []SampleUse{{"bd_haus", 1}, {"loop_amen", 3}}
+	if got := Samples(code); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%+v", got)
+	}
+}

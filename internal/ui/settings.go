@@ -56,7 +56,7 @@ type settingRow struct{ label, hint string }
 // Their values are kept in the config file; the page does not show them.
 var hiddenSettings = map[int]bool{
 	setInput: true, setInternal: true, setOSC: true, setOSCAddr: true, setOSCIn: true,
-	setPlugins: true, setPluginScan: true, setSamples: true, setRollMotion: true,
+	setPlugins: true, setPluginScan: true, setRollMotion: true,
 }
 
 // shownSettings are the settings on the page, in order.

@@ -14,9 +14,9 @@
     MIDI clock                                                         ‹ off ›█
     MIDI input                                                         ‹ off ›█
     MIDI learn                                              ‹ nothing learnt ›█
-    Reopen last set                                                    ‹ off ›█
-    Screen refresh                                                    ‹ 0 Hz ›█
-    Play page                                              ‹ code and a tool ›│
+    Samples                                               ‹ 0 banks, 0 files ›█
+    Reopen last set                                                    ‹ off ›│
+    Screen refresh                                                    ‹ 0 Hz ›│
 
   default-dark, large (projector), contrast (washed-out projectors), or a
   shared theme: nord, gruvbox, catppuccin, tokyo-night…

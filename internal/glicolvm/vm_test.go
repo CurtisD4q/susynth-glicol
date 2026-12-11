@@ -112,7 +112,7 @@ func TestSamples(t *testing.T) {
 	for i := range click {
 		click[i] = 0.5
 	}
-	if err := v.AddSample("click", click, 1, 48000); err != nil {
+	if err := v.AddSample("click", click, nil, 48000); err != nil {
 		t.Fatal(err)
 	}
 	if err := v.Update(`o: seq 60 >> sp \click`); err != nil {
@@ -269,5 +269,28 @@ func TestACrashIsAnError(t *testing.T) {
 	out := make([]float32, 512)
 	if err := v.Read(out); err == nil {
 		t.Skip("this Glicol plays pan with a number")
+	}
+}
+
+func TestAStereoSampleKeepsItsChannels(t *testing.T) {
+	v := start(t)
+	left, right := make([]float32, 4800), make([]float32, 4800)
+	for i := range left {
+		left[i], right[i] = 0.5, -0.25
+	}
+	if err := v.AddSample("lr", left, right, 48000); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Update(`o: seq 60 >> sp \lr`); err != nil {
+		t.Fatal(err)
+	}
+	out := make([]float32, 2*2400)
+	if err := v.Read(out); err != nil {
+		t.Fatal(err)
+	}
+	// well inside the sample: left near 0.5, right near -0.25
+	l, r := out[2*1200], out[2*1200+1]
+	if math.Abs(float64(l)-0.5) > 0.02 || math.Abs(float64(r)+0.25) > 0.02 {
+		t.Fatalf("left %v, right %v", l, r)
 	}
 }

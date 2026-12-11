@@ -93,3 +93,28 @@ func BPM(code string) (bpm float64, ok bool) {
 	}
 	return bpm, true
 }
+
+// A sample's name in code: sp \kick.
+var sampleName = regexp.MustCompile(`\\([A-Za-z0-9_-]+)`)
+
+// SampleUse is one sample the code names, and the first line it is on.
+type SampleUse struct {
+	Name string
+	Line int
+}
+
+// Samples lists the samples the code names, each once, in the order they
+// first appear. Comments are passed over.
+func Samples(code string) []SampleUse {
+	var out []SampleUse
+	seen := map[string]bool{}
+	for i, line := range strings.Split(code, "\n") {
+		for _, m := range sampleName.FindAllStringSubmatch(stripComment(line), -1) {
+			if !seen[m[1]] {
+				seen[m[1]] = true
+				out = append(out, SampleUse{m[1], i + 1})
+			}
+		}
+	}
+	return out
+}
