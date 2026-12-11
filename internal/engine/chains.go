@@ -1,8 +1,13 @@
 package engine
 
 import (
+	"math"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/susynth/susynth-glicol/internal/synth"
 )
 
 // Glicol makes its sound itself, a block at a time, and does not send
@@ -52,6 +57,14 @@ type NoteFeed interface {
 	Notes() []ChainNote
 }
 
+// InputTaker is a ChainFeed that takes live input: the engine gives it
+// each block's input (interleaved stereo, silence when there is none) just
+// before Chains, on the same thread, with the engine locked.
+type InputTaker interface {
+	ChainFeed
+	TakeInput(in []float32)
+}
+
 // DrumOf is the drum a voice plays, as the roll and MIDI files name it, or
 // "" for a voice that plays pitches.
 func DrumOf(voice string) string {
@@ -80,7 +93,10 @@ func (e *Engine) SetChains(f ChainFeed) {
 // takeChains is this block's chains. A chain heard for the first time
 // starts a track, as a live_loop did, and a chain that is gone ends its
 // track. e.mu is held.
-func (e *Engine) takeChains(n int) (names []string, bufs [][]float32) {
+func (e *Engine) takeChains(n int, in []float32) (names []string, bufs [][]float32) {
+	if it, ok := e.chains.(InputTaker); ok {
+		it.TakeInput(in)
+	}
 	if e.chains != nil {
 		names, bufs = e.chains.Chains(e.samples, n)
 	}
@@ -102,16 +118,21 @@ func (e *Engine) takeChains(n int) (names []string, bufs [][]float32) {
 		t.src = "glicol"
 	}
 	if nf, ok := e.chains.(NoteFeed); ok && len(names) > 0 {
-		e.rollChainNotes(nf.Notes())
+		e.playChainNotes(nf.Notes())
 	}
 	return names, bufs
 }
 
-// rollChainNotes puts the chains' notes on the piano roll. A note lasts as
-// long as its synth sounds, up to a bar, and ends where the next note
-// from the same chain and voice starts. e.mu is held.
-func (e *Engine) rollChainNotes(notes []ChainNote) {
+// playChainNotes puts the chains' notes on the piano roll, and sends them
+// to the outputs (MIDI, OSC) as notes. On the roll a note lasts as long as
+// its synth sounds, up to a bar, and ends where the next note from the same
+// chain and voice starts; an output, which must be told its length as it
+// starts, gets the first of those it can know. e.mu is held.
+func (e *Engine) playChainNotes(notes []ChainNote) {
 	spb := 60 / e.bpm * SampleRate
+	for _, cn := range notes {
+		e.emitChainNote(cn, spb)
+	}
 	for _, cn := range notes {
 		t := e.track(cn.Chain)
 		e.number(t)
@@ -145,4 +166,41 @@ func (e *Engine) rollChainNotes(notes []ChainNote) {
 		e.roll = append(e.roll, rn)
 		t.span.Add(rn)
 	}
+}
+
+// chainWaves are the Sonic Pi waves Glicol's synths are nearest, for an
+// output that plays notes on synths of its own (SuperDirt).
+var chainWaves = map[string]string{"sawsynth": "saw", "squsynth": "square", "trisynth": "tri"}
+
+// emitChainNote sends a chain's note to the outputs. e.mu is held.
+func (e *Engine) emitChainNote(cn ChainNote, spb float64) {
+	if len(e.outputs) == 0 {
+		return
+	}
+	at := e.wallAt(e.samples + int64(cn.Frame))
+	if at.IsZero() {
+		return
+	}
+	t := e.track(cn.Chain)
+	e.number(t)
+	if !audible(t, e.anySolo()) {
+		return
+	}
+	ev := Event{Kind: KindNote, At: at, Track: t.id, BPM: e.bpm, Params: synth.Params{Gain: 1, Speed: 1}}
+	length := spb / 4
+	if d := DrumOf(cn.Voice); d != "" {
+		ev.Word = d
+	} else {
+		if cn.Note <= 0 {
+			return
+		}
+		ev.Word = strconv.Itoa(int(math.Round(cn.Note)))
+		ev.Params.Note = cn.Note
+		ev.Params.Wave = chainWaves[cn.Voice]
+		if cn.Length > 0 {
+			length = min(cn.Length*SampleRate, 4*spb)
+		}
+	}
+	ev.Dur = time.Duration(length / SampleRate * float64(time.Second))
+	e.emit(ev)
 }

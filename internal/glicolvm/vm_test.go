@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -343,5 +344,42 @@ func TestNotes(t *testing.T) {
 		if all[i] != want[i] {
 			t.Errorf("note %d: got %v, want %v", i, all[i], want[i])
 		}
+	}
+}
+
+// ~input plays what SetInput gives, and Send sets a number as it plays.
+func TestInputAndSend(t *testing.T) {
+	v := start(t)
+	v.SetInput(func(dst []float32) {
+		for i := range dst {
+			dst[i] = 0.4
+		}
+	})
+	if err := v.Update("o: ~input >> mul ~g\n~g: sig 0.5"); err != nil {
+		t.Fatal(err)
+	}
+	out := make([]float32, 2*4800)
+	if err := v.Read(out); err != nil {
+		t.Fatal(err)
+	}
+	if x := out[len(out)-1]; math.Abs(float64(x)-0.2) > 1e-4 {
+		t.Fatalf("~input at 0.4 times 0.5 gives %v", x)
+	}
+	if err := v.Send("~g", 0, 0, 0.25); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Read(out); err != nil {
+		t.Fatal(err)
+	}
+	if x := out[len(out)-1]; math.Abs(float64(x)-0.1) > 1e-4 {
+		t.Fatalf("after Send ~g 0.25: %v", x)
+	}
+	if err := v.Send("~nope", 0, 0, 1); err == nil || !strings.Contains(err.Error(), "no chain called ~nope") {
+		t.Errorf("a chain that is not there: %v", err)
+	}
+	v.SetInput(nil)
+	v.Read(out)
+	if x := out[len(out)-1]; x != 0 {
+		t.Errorf("with no input, ~input is silent: %v", x)
 	}
 }

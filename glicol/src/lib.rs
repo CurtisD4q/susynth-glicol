@@ -36,6 +36,9 @@ struct Host {
     seqs: Vec<SeqTap>,
     voices: Vec<u8>,
     notes: Vec<f32>,
+    // What `~input` plays in the next block: the left channel's frames,
+    // then the right's. Silence until the host writes it.
+    input: Vec<f32>,
     changed: bool,
     generation: u32,
     sr: u32,
@@ -58,6 +61,7 @@ impl Host {
             seqs: Vec::new(),
             voices: Vec::new(),
             notes: Vec::new(),
+            input: vec![0.0; BLOCK * 2],
             changed: false,
             generation: 0,
             sr: 44100,
@@ -340,7 +344,8 @@ pub extern "C" fn gl_process() -> *const f32 {
         let bar = ((240.0 / h.bpm * h.sr as f32) as usize).max(1);
         let takes = h.changed && (!h.main.livecoding || (h.clock + BLOCK) % bar <= BLOCK);
         h.clock += BLOCK;
-        let (bufs, _) = h.main.next_block(vec![]);
+        let (l, r) = h.input.split_at(BLOCK);
+        let (bufs, _) = h.main.next_block(vec![l, r]);
         let (l, r) = (&bufs[0], &bufs[1]);
         for i in 0..BLOCK {
             h.out[2 * i] = l[i];
@@ -395,6 +400,59 @@ pub extern "C" fn gl_process() -> *const f32 {
             }
         }
         h.out.as_ptr()
+    })
+}
+
+/// Where the next block's input is: `gl_block()` frames of the left
+/// channel, then as many of the right. `~input` in the code plays it. It
+/// keeps what was written until it is written again.
+#[no_mangle]
+pub extern "C" fn gl_input() -> *mut f32 {
+    with(|h| h.input.as_mut_ptr())
+}
+
+/// Sets a node's number while it plays, as Glicol's own messages do:
+/// `chain,node,param,value`, where node counts the chain's nodes from 0
+/// and param the node's numbers from 0. Returns 0 when it is done, and
+/// otherwise the length of the message at `gl_error`. The code is not
+/// changed: the number lasts until the code sets that node again.
+///
+/// # Safety
+/// `ptr` must point to `len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn gl_send(ptr: *const u8, len: usize) -> u32 {
+    let bytes = std::slice::from_raw_parts(ptr, len);
+    with(|h| {
+        h.err.clear();
+        let msg = String::from_utf8_lossy(bytes);
+        let parts: Vec<&str> = msg.split(',').map(|p| p.trim()).collect();
+        let fail = |h: &mut Host, why: String| {
+            h.err.extend_from_slice(why.as_bytes());
+            h.err.len() as u32
+        };
+        let [chain, node, param, value] = parts.as_slice() else {
+            return fail(h, "a message is chain,node,param,value".into());
+        };
+        let Some(nodes) = h.main.index_info.get(*chain) else {
+            return fail(h, format!("there is no chain called {chain}"));
+        };
+        let Ok(node) = node.parse::<usize>() else {
+            return fail(h, format!("{node} is not a node's place in the chain (0 is the first)"));
+        };
+        if node >= nodes.len() {
+            return fail(h, format!("{chain} has {} node(s); there is no node {node}", nodes.len()));
+        }
+        let Ok(param) = param.parse::<u8>() else {
+            return fail(h, format!("{param} is not a number's place in the node (0 is the first)"));
+        };
+        let Ok(v) = value.parse::<f32>() else {
+            return fail(h, format!("{value} is not a number"));
+        };
+        if !v.is_finite() {
+            return fail(h, format!("{value} is not a number that can be played"));
+        }
+        h.main.send_msg(&format!("{chain},{node},{param},{v}"));
+        0
     })
 }
 
@@ -725,5 +783,40 @@ mod tests {
         let bd: Vec<_> = got.iter().filter(|n| n.0 == 1).map(|n| n.1).collect();
         assert_eq!(bd, vec![0, 66150]);
         assert!(got.iter().all(|n| n.0 != 0), "the lfo's seq is not notes");
+    }
+
+    #[test]
+    fn input_plays_through_tilde_input() {
+        gl_init(44100, 120.0, 42);
+        update("o: ~input >> mul 0.5").unwrap();
+        let input = unsafe { std::slice::from_raw_parts_mut(gl_input(), BLOCK * 2) };
+        input[..BLOCK].fill(0.5); // left
+        input[BLOCK..].fill(-0.25); // right
+        gl_process();
+        let out = unsafe { std::slice::from_raw_parts(gl_process(), BLOCK * 2) };
+        assert!((out[0] - 0.25).abs() < 1e-6 && (out[1] + 0.125).abs() < 1e-6, "{} {}", out[0], out[1]);
+    }
+
+    fn send(msg: &str) -> Result<(), String> {
+        let n = unsafe { gl_send(msg.as_ptr(), msg.len()) };
+        if n == 0 {
+            return Ok(());
+        }
+        let e = unsafe { std::slice::from_raw_parts(gl_error(), n as usize) };
+        Err(String::from_utf8_lossy(e).into_owned())
+    }
+
+    #[test]
+    fn a_message_sets_a_number_while_it_plays() {
+        gl_init(44100, 120.0, 42);
+        update("o: sin 440 >> mul ~amp\n~amp: sig 0.1").unwrap();
+        let before = peak(&render(40));
+        send("~amp,0,0,0.5").unwrap();
+        let after = peak(&render(40));
+        assert!((before - 0.1).abs() < 0.01 && (after - 0.5).abs() < 0.01, "{before} {after}");
+        assert!(send("~nope,0,0,1").unwrap_err().contains("no chain called ~nope"));
+        assert!(send("~amp,3,0,1").unwrap_err().contains("no node 3"));
+        assert!(send("~amp,0,0,loud").unwrap_err().contains("not a number"));
+        assert!(send("~amp,0,0").is_err());
     }
 }

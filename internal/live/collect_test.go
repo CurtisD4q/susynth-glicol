@@ -42,3 +42,27 @@ func TestCollect(t *testing.T) {
 		t.Errorf("the notes are not a beat apart: lead %v, kick %v", lead, kick)
 	}
 }
+
+func TestGlicolMessages(t *testing.T) {
+	for _, c := range []struct {
+		path string
+		args []string
+		want send
+		ok   bool
+		err  bool
+	}{
+		{"/osc:127.0.0.1:9000/glicol/amp", []string{"0.5"}, send{chain: "amp", value: 0.5}, true, false},
+		{"/osc:127.0.0.1:9000/glicol/~lfo/1/0", []string{"2"}, send{chain: "~lfo", node: 1, value: 2}, true, false},
+		{"/osc:127.0.0.1:9000/glicol", []string{`"~f"`, "2", "1", "300"}, send{chain: "~f", node: 2, param: 1, value: 300}, true, false},
+		{"/osc:127.0.0.1:9000/glicol/amp", []string{"loud"}, send{}, true, true},
+		{"/osc:127.0.0.1:9000/glicol/amp/x/0", []string{"1"}, send{}, true, true},
+		{"/osc:127.0.0.1:9000/glicol", nil, send{}, true, true},
+		{"/osc:127.0.0.1:9000/trigger", []string{"1"}, send{}, false, false},
+		{"/midi:nano/control_change", []string{"21", "64"}, send{}, false, false},
+	} {
+		got, ok, err := glicolMessage(c.path, c.args)
+		if got != c.want || ok != c.ok || (err != nil) != c.err {
+			t.Errorf("%s %v: got %+v %v %v", c.path, c.args, got, ok, err)
+		}
+	}
+}

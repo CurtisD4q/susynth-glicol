@@ -2,6 +2,7 @@ package live
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -39,6 +40,15 @@ type feed struct {
 	names []string
 	bufs  [][]float32
 	notes []engine.ChainNote // the notes that start in the last Chains' frames
+	// input waiting for Glicol's ~input, interleaved stereo: the engine
+	// adds each block's, Glicol takes a block of its own at a time
+	input []float32
+	// numbers to set in nodes while they play (Send), and what went wrong
+	// with the last that could not be set
+	sends    []send
+	sendErr  string
+	sendErrs int
+
 	// record, when set, is given each block's notes and the sample the
 	// block starts on (a render that collects them)
 	record func(at int64, notes []engine.ChainNote)
@@ -51,7 +61,62 @@ func (f *feed) setVM(vm *glicolvm.VM) {
 		f.vm.Close()
 	}
 	f.vm, f.sentAny, f.seen, f.err, f.has = vm, false, 0, nil, nil
+	if vm != nil {
+		vm.SetInput(f.takeBlock) // called inside Chains, with f.mu held
+	}
 	f.mu.Unlock()
+}
+
+// maxInput is the most input kept waiting, in frames: more than that
+// means Glicol is not taking it, and the oldest goes.
+const maxInput = 4096
+
+// TakeInput is engine.InputTaker: this block's live input, before Chains.
+func (f *feed) TakeInput(in []float32) {
+	f.mu.Lock()
+	f.input = append(f.input, in...)
+	if over := len(f.input) - 2*maxInput; over > 0 {
+		f.input = append(f.input[:0], f.input[over:]...)
+	}
+	f.mu.Unlock()
+}
+
+// takeBlock gives Glicol one block of input, silence for what has not come.
+// f.mu is held.
+func (f *feed) takeBlock(dst []float32) {
+	n := copy(dst, f.input)
+	clear(dst[n:])
+	f.input = append(f.input[:0], f.input[n:]...)
+}
+
+// send is a number to set in a node while it plays.
+type send struct {
+	chain       string
+	node, param int
+	value       float64
+}
+
+// maxSends is how many numbers can wait for the next block.
+const maxSends = 256
+
+// send leaves a number to set in a node with the next block. Nothing
+// happens when Glicol is not playing.
+func (f *feed) send(s send) {
+	f.mu.Lock()
+	if f.on && len(f.sends) < maxSends {
+		f.sends = append(f.sends, s)
+	}
+	f.mu.Unlock()
+}
+
+// takeSendErr is what went wrong with the numbers that could not be set
+// since it was last asked, and how many there were.
+func (f *feed) takeSendErr() (string, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, n := f.sendErr, f.sendErrs
+	f.sendErr, f.sendErrs = "", 0
+	return e, n
 }
 
 func (f *feed) close() {
@@ -260,5 +325,18 @@ func (f *feed) prepare() error {
 			}
 		}
 	}
+	for _, s := range f.sends {
+		err := f.vm.Send(s.chain, s.node, s.param, s.value)
+		if err != nil && !strings.HasPrefix(s.chain, "~") && strings.Contains(err.Error(), "no chain called") {
+			// a chain named without its ~
+			if f.vm.Send("~"+s.chain, s.node, s.param, s.value) == nil {
+				err = nil
+			}
+		}
+		if err != nil {
+			f.sendErr, f.sendErrs = err.Error(), f.sendErrs+1
+		}
+	}
+	f.sends = f.sends[:0]
 	return nil
 }
