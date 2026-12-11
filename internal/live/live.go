@@ -9,18 +9,22 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
 	"github.com/susynth/susynth-glicol/internal/glicol"
 	"github.com/susynth/susynth-glicol/internal/glicolvm"
+	"github.com/susynth/susynth-glicol/internal/instruments"
 	"github.com/susynth/susynth-glicol/internal/paths"
 	"github.com/susynth/susynth-glicol/internal/plugin"
+	"github.com/susynth/susynth-glicol/internal/synth"
 )
 
 // DefaultBPM is Glicol's own tempo: what a set plays at when it does not
@@ -59,6 +63,8 @@ type Seq struct {
 	presets  map[string]string  // by plug-in: the preset the code last loaded (usePlugs)
 	sets     map[string]float64 // by plug-in and control: what the code last set
 	plugCode string             // the code usePlugs last read
+	sfzIDs   map[string]int     // by file: the id its SFZ instrument is loaded under
+	sfzSaid  bool               // it has said that SFZ samples are read as their notes first play
 
 	stopped chan struct{} // closed when Start's loop has returned (see Wait)
 
@@ -268,6 +274,10 @@ func (s *Seq) tick() {
 	}
 	if n := s.feed.takeSilenced(); n > 0 {
 		s.note(Note{Kind: "log", Warn: true, Text: fmt.Sprintf("Glicol gave %d samples that were not numbers (a note far out of range does it); they were played as silence", n)})
+	}
+	if n := s.Eng.TakeSFZMissed(); n > 0 && !s.sfzSaid {
+		s.sfzSaid = true
+		s.note(Note{Kind: "log", Text: "SFZ: each sample is read the first time its note is played, so a note's first playing may be missed"})
 	}
 	if why, n := s.feed.takeSendErr(); n > 0 {
 		if n > 1 {
@@ -624,6 +634,8 @@ func renderSet(eng *engine.Engine, cacheDir, code string, seconds float64, write
 	s := New(eng, cacheDir)
 	defer s.Close()
 	s.feed.record = record
+	eng.SetSFZWait(true) // a render waits for an SFZ instrument's samples
+	defer eng.SetSFZWait(false)
 	<-s.ready
 	if err := s.Err(); err != nil {
 		return nil, err
@@ -670,13 +682,24 @@ func (s *Seq) usePlugs(code string) {
 	m := map[string]engine.ChainPlug{}
 	for _, u := range uses {
 		if !heard[u.Chain] {
-			if installed[strings.ToLower(u.Name)] {
+			if installed[strings.ToLower(u.Name)] || u.SFZ {
 				why := "the code has no chain called " + u.Chain
 				if strings.HasPrefix(u.Chain, "~") {
 					why = u.Chain + " is not heard by itself: name a chain without ~"
 				}
 				s.note(Note{Kind: "log", Warn: true, Line: u.Line, Text: u.Name + ": " + why})
 			}
+			continue
+		}
+		if u.SFZ {
+			z, err := s.loadSFZ(u.Name)
+			if err != nil {
+				s.note(Note{Kind: "log", Warn: true, Line: u.Line, Text: err.Error() + "; Glicol's own sound plays"})
+				continue
+			}
+			cp := m[u.Chain]
+			cp.SFZ, cp.Instrument = z, ""
+			m[u.Chain] = cp
 			continue
 		}
 		if host == nil {
@@ -691,7 +714,7 @@ func (s *Seq) usePlugs(code string) {
 			cp.Effects = append(cp.Effects, u.Name)
 		} else {
 			host.Want(u.Name)
-			cp.Instrument = u.Name
+			cp.Instrument, cp.SFZ = u.Name, nil
 		}
 		// a preset loads when the code first asks for it, or another:
 		// running the code again keeps what was changed by hand since
@@ -740,3 +763,43 @@ func (s *Seq) setControls(code string, host plugin.Host) {
 		}
 	}
 }
+
+// loadSFZ reads an SFZ instrument for a chain to play: one installed by
+// name (susynth-glicol instruments install piano), or a file. A file read
+// before is read again only when it has changed. The first time, it says
+// how many samples it mapped.
+func (s *Seq) loadSFZ(name string) (*synth.SFZ, error) {
+	path, err := instruments.Resolve(name)
+	if err != nil {
+		return nil, err
+	}
+	path = paths.Expand(path)
+	s.presetMu.Lock()
+	if s.sfzIDs == nil {
+		s.sfzIDs = map[string]int{}
+	}
+	id, ok := s.sfzIDs[path]
+	if !ok {
+		id = int(sfzNextID.Add(1))
+		s.sfzIDs[path] = id
+	}
+	s.presetMu.Unlock()
+	had := synth.SFZByID(id)
+	z, err := synth.LoadSFZ(id, path)
+	if err != nil {
+		return nil, fmt.Errorf("sfz %s: %v", name, err)
+	}
+	if z != had {
+		n, skipped := z.Regions()
+		said := fmt.Sprintf("SFZ %s: %d samples mapped", filepath.Base(path), n)
+		if skipped > 0 {
+			said += fmt.Sprintf(" (%d more are left out: release samples, missing files or parts this player does not do)", skipped)
+		}
+		s.note(Note{Kind: "log", Text: said})
+	}
+	return z, nil
+}
+
+// sfzNextID numbers SFZ instruments across every Seq, as the player keeps
+// them by number.
+var sfzNextID atomic.Int64

@@ -4,7 +4,7 @@ import "testing"
 
 func TestPlugs(t *testing.T) {
 	code := "// bpm 100\n// lead plays Surge XT\n  //  pad plays Vital preset Warm Pad  \n// lead through Dragonfly Room Reverb\n" +
-		"lead: seq 60 >> sawsynth 0.01 0.3 // plays nothing\n// this plays a part\n//lead through  Valhalla Delay"
+		"lead: seq 60 >> sawsynth 0.01 0.3 // plays nothing\n// this plays a part\n//lead through  Valhalla Delay\n// keys plays sfz ~/sfz/My Piano.sfz"
 	got := Plugs(code)
 	want := []PlugUse{
 		{Chain: "lead", Name: "Surge XT", Line: 2},
@@ -12,6 +12,7 @@ func TestPlugs(t *testing.T) {
 		{Chain: "lead", Effect: true, Name: "Dragonfly Room Reverb", Line: 4},
 		{Chain: "this", Name: "a part", Line: 6},
 		{Chain: "lead", Effect: true, Name: "Valhalla Delay", Line: 7},
+		{Chain: "keys", SFZ: true, Name: "~/sfz/My Piano.sfz", Line: 8},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)

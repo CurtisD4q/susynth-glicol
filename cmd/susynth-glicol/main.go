@@ -18,6 +18,7 @@ import (
 	"github.com/susynth/susynth-glicol/internal/engine"
 	"github.com/susynth/susynth-glicol/internal/glicol"
 	"github.com/susynth/susynth-glicol/internal/glicolvm"
+	"github.com/susynth/susynth-glicol/internal/instruments"
 	"github.com/susynth/susynth-glicol/internal/link"
 	"github.com/susynth/susynth-glicol/internal/live"
 	"github.com/susynth/susynth-glicol/internal/midi"
@@ -42,6 +43,9 @@ usage:
   susynth-glicol samples install NAME       download one into the samples folder (tr808, vcsl, vsco)
   susynth-glicol devices                    list detected audio outputs and MIDI devices
   susynth-glicol plugins [name]             list the CLAP and VST3 plug-ins found, or one's controls
+  susynth-glicol instruments                list free SFZ instruments that can be downloaded
+  susynth-glicol instruments install NAME   download one (piano, rhodes, bass, bowed-bass, drums, or all)
+  susynth-glicol instruments remove NAME    delete one
   susynth-glicol link [-bpm n]              watch the Link session on the network: peers, tempo, beat
   susynth-glicol install [--system]         put susynth-glicol on your PATH (~/.local/bin, or /usr/local)
   susynth-glicol uninstall                  take it off again; your sets and samples are kept
@@ -97,6 +101,8 @@ func main() {
 			os.Exit(exportMIDI(args[1:]))
 		case "plugins":
 			os.Exit(listPlugins(args[1:]))
+		case "instruments":
+			os.Exit(instrumentsCmd(args[1:]))
 		case "soak":
 			os.Exit(soak(os.Args[2:]))
 		case "check":
@@ -624,4 +630,81 @@ func listPlugins(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// instrumentsCmd lists, installs and removes the free SFZ instruments a
+// chain can play on the built-in player (// keys plays sfz piano).
+func instrumentsCmd(args []string) int {
+	if len(args) == 0 {
+		fmt.Println("Free SFZ instruments. Install one and play it by name:")
+		fmt.Println()
+		for _, i := range instruments.Catalogue {
+			mark := "  "
+			if _, ok := i.Path(); ok {
+				mark = "✓ "
+			}
+			fmt.Printf("%s%-11s %s: %s\n", mark, i.Name, i.Title, i.About)
+			fmt.Printf("              %s · %s · %s\n", i.Size, i.Licence, i.Credit)
+		}
+		fmt.Println()
+		fmt.Println("  susynth-glicol instruments install piano   fetch it (✓ marks those installed)")
+		fmt.Println("  // keys plays sfz piano                    then a chain called keys plays it, from code")
+		fmt.Println()
+		fmt.Println("They are kept in " + instruments.Dir())
+		return 0
+	}
+	if len(args) < 2 || (args[0] != "install" && args[0] != "remove") {
+		fmt.Fprintln(os.Stderr, "usage: susynth-glicol instruments [install NAME… | remove NAME…]")
+		return 2
+	}
+	var list []instruments.Instrument
+	for _, name := range args[1:] {
+		if name == "all" {
+			list = append(list, instruments.Catalogue...)
+			continue
+		}
+		i, ok := instruments.Find(name)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "susynth-glicol: there is no instrument %q; susynth-glicol instruments lists them\n", name)
+			return 1
+		}
+		list = append(list, i)
+	}
+	code := 0
+	for _, i := range list {
+		if args[0] == "remove" {
+			if err := instruments.Remove(i); err != nil {
+				fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+				code = 1
+				continue
+			}
+			fmt.Println("removed", i.Name)
+			continue
+		}
+		if _, ok := i.Path(); ok {
+			fmt.Printf("%s is installed already\n", i.Name)
+			continue
+		}
+		fmt.Printf("fetching %s (%s, about %s)…\n", i.Name, i.Title, i.Size)
+		last := time.Now()
+		err := instruments.Install(context.Background(), i, func(done, total int64) {
+			if time.Since(last) < time.Second {
+				return
+			}
+			last = time.Now()
+			if total > 0 {
+				fmt.Printf("\r  %d of %d MB", done>>20, total>>20)
+			} else {
+				fmt.Printf("\r  %d MB", done>>20)
+			}
+		})
+		fmt.Print("\r")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "susynth-glicol: %s: %v\n", i.Name, err)
+			code = 1
+			continue
+		}
+		fmt.Printf("installed %s: // keys plays sfz %s   (%s; %s)\n", i.Name, i.Name, i.Licence, i.Credit)
+	}
+	return code
 }

@@ -3,6 +3,7 @@ package engine
 import (
 	"math"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -134,6 +135,7 @@ func (e *Engine) playChainNotes(notes []ChainNote) {
 	for _, cn := range notes {
 		e.emitChainNote(cn, spb)
 		e.chainPluginNote(cn, spb)
+		e.chainSFZNote(cn, spb)
 	}
 	for _, cn := range notes {
 		t := e.track(cn.Chain)
@@ -212,7 +214,10 @@ func (e *Engine) emitChainNote(cn ChainNote, spb float64) {
 // through, in order. The set says so in comments (glicol.Plugs).
 type ChainPlug struct {
 	Instrument string
-	Effects    []string
+	// SFZ, when set, is an instrument the built-in player plays the
+	// chain's notes on (// keys plays sfz piano), in place of a plug-in.
+	SFZ     *synth.SFZ
+	Effects []string
 	// Velocity is how hard the instrument's notes are played, 0..1.
 	Velocity float64
 }
@@ -289,7 +294,7 @@ func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, n int) m
 	fx, _ := e.plugins.(plugin.FXHost)
 	for c, name := range names {
 		cp, ok := e.chainPlugs[name]
-		if !ok || len(bufs[c]) < 2*n {
+		if !ok || cp.SFZ != nil || len(bufs[c]) < 2*n { // an SFZ chain is heard by its samples
 			continue
 		}
 		buf := e.chainBuf[name]
@@ -320,3 +325,81 @@ func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, n int) m
 	}
 	return taken
 }
+
+// SetSFZWait says whether a chain's SFZ note whose sample is not in memory
+// waits for it to be read (a render), or is left out while it is read on
+// the side, to play from its next time (playing live, where reading would
+// hold the sound up).
+func (e *Engine) SetSFZWait(wait bool) {
+	e.mu.Lock()
+	e.sfzWait = wait
+	e.mu.Unlock()
+}
+
+// TakeSFZMissed is how many SFZ notes were left out since it was last
+// asked, because their samples were still being read.
+func (e *Engine) TakeSFZMissed() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := e.sfzMissed
+	e.sfzMissed = 0
+	return n
+}
+
+// chainSFZNote plays a chain's note on its SFZ instrument: each of the
+// samples the instrument has for it, held for the synth's attack and decay
+// (a beat at most when not known), as hard as the chain says. The hits
+// join this block's queue, which starts next. e.mu is held.
+func (e *Engine) chainSFZNote(cn ChainNote, spb float64) {
+	cp := e.chainPlugs[cn.Chain]
+	if cp.SFZ == nil || cn.Note <= 0 {
+		return
+	}
+	vel := cp.Velocity
+	if vel <= 0 {
+		vel = 0.8
+	}
+	e.sfzRand = e.sfzRand*6364136223846793005 + 1442695040888963407
+	chance := float64(e.sfzRand>>11) / (1 << 53)
+	layers := cp.SFZ.Play(cn.Note, vel, chance)
+	if len(layers) == 0 {
+		return // nothing is mapped there: silent, as the instrument is
+	}
+	for _, l := range layers {
+		if synth.SampleLoaded(l.Word) {
+			continue
+		}
+		if e.sfzWait {
+			synth.PreloadSample(l.Word)
+			continue
+		}
+		for _, l := range layers {
+			go synth.PreloadSample(l.Word)
+		}
+		e.sfzMissed++
+		return
+	}
+	held := spb / 4 / SampleRate
+	if cn.Length > 0 {
+		held = min(cn.Length, 4*spb/SampleRate)
+	}
+	t := e.track(cn.Chain)
+	e.number(t)
+	for i, l := range layers {
+		p := synth.Params{Gain: l.Gain, Pan: max(-1, min(1, l.Pan)), Speed: l.Speed, Start: l.Start, Finish: l.Finish,
+			LoopA: l.LoopA, LoopB: l.LoopB, Attack: l.Attack, Release: l.Release}
+		if !l.OneShot {
+			p.Held = held
+		}
+		if i == 0 {
+			p.Note, p.Wave = cn.Note, "sfz" // the note it is, for whoever reads it
+		}
+		h := Hit{At: e.samples + int64(cn.Frame), Track: cn.Chain, Word: l.Word, Gate: int(held * SampleRate), Params: p, Label: 'z', FromChain: true}
+		i := sort.Search(len(e.queue), func(i int) bool { return e.queue[i].At > h.At })
+		e.queue = slices.Insert(e.queue, i, h)
+	}
+}
+
+// chainSFZ reports whether a chain plays an SFZ instrument, in place of
+// Glicol's sound. e.mu is held.
+func (e *Engine) chainSFZ(chain string) bool { return e.chainPlugs[chain].SFZ != nil }

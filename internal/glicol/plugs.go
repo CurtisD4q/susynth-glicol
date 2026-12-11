@@ -14,17 +14,21 @@ import (
 //	// lead plays Surge XT
 //	// lead plays Surge XT preset Warm Pad
 //	// lead through Dragonfly Room Reverb
+//	// keys plays sfz piano
 //
 // "plays" gives the chain's notes to an instrument, in place of Glicol's
 // synth; "through" puts the chain's sound through an effect (several, in
 // order of their lines). The name is the plug-in's, as the Plug-ins page
-// lists it; a preset is the plug-in's own name for one, or a file.
+// lists it; a preset is the plug-in's own name for one, or a file. "sfz"
+// before the name plays an SFZ instrument on the built-in player: one
+// installed by name (susynth-glicol instruments), or an .sfz file.
 var plugLine = regexp.MustCompile(`^\s*//\s*(~?[A-Za-z][A-Za-z0-9_]*)\s+(plays|through)\s+(.+?)\s*$`)
 
 // PlugUse is one plug-in a set names in such a comment.
 type PlugUse struct {
 	Chain  string
 	Effect bool   // through: an effect; plays: an instrument
+	SFZ    bool   // plays sfz NAME: an SFZ instrument, on the built-in player
 	Name   string // the plug-in
 	Preset string
 	Line   int // from 1
@@ -39,7 +43,9 @@ func Plugs(code string) []PlugUse {
 			continue
 		}
 		u := PlugUse{Chain: m[1], Effect: m[2] == "through", Name: m[3], Line: i + 1}
-		if name, preset, ok := strings.Cut(u.Name, " preset "); ok {
+		if rest, ok := strings.CutPrefix(u.Name, "sfz "); ok && !u.Effect {
+			u.SFZ, u.Name = true, strings.TrimSpace(rest)
+		} else if name, preset, ok := strings.Cut(u.Name, " preset "); ok {
 			u.Name, u.Preset = strings.TrimSpace(name), strings.TrimSpace(preset)
 		}
 		out = append(out, u)

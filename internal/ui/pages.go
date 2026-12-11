@@ -14,6 +14,7 @@ import (
 
 	"github.com/susynth/susynth-glicol/internal/engine"
 	"github.com/susynth/susynth-glicol/internal/glicol"
+	"github.com/susynth/susynth-glicol/internal/instruments"
 	"github.com/susynth/susynth-glicol/internal/paths"
 	"github.com/susynth/susynth-glicol/internal/plugin"
 	"github.com/susynth/susynth-glicol/internal/synth"
@@ -199,6 +200,18 @@ func (a *App) sounds() []soundItem {
 		out = append(out, soundItem{name: name, group: "Samples", desc: sampleDesc(name),
 			example: sampleChain(name) + ": seq 60 _ _ _ >> sp \\" + name + " >> mul 0.8"})
 	}
+	for _, in := range instruments.Catalogue {
+		desc := in.Title + ": " + in.About
+		if _, ok := in.Path(); !ok {
+			desc += " · not installed: susynth-glicol instruments install " + in.Name + " (" + in.Size + ")"
+		}
+		notes := "seq 48 _ 55 _ 60 _ 64 _ >> sawsynth 0.01 0.5"
+		if in.Name == "drums" { // General MIDI's keys: kick, hat, snare
+			notes = "seq 36 42 38 42 >> sawsynth 0.001 0.2"
+		}
+		out = append(out, soundItem{name: in.Name, group: "Instruments", desc: desc,
+			example: "// " + sampleChain(in.Name) + " plays sfz " + in.Name + "\n" + sampleChain(in.Name) + ": " + notes + " >> mul 0.5"})
+	}
 	if a.plugs != nil {
 		for _, pl := range a.plugs.Found() {
 			desc := strings.ToUpper(pl.Format) + " · " + pl.Vendor
@@ -258,6 +271,7 @@ var soundGroups = []struct{ name, blurb string }{
 	{"Effects", "after a sound: filters, reverb, echo, envelopes"},
 	{"Mixing", "levels, stereo, and chains that move other chains"},
 	{"Samples", "Sonic Pi's samples, played with sp \\name after a seq"},
+	{"Instruments", "free sampled instruments for the built-in player: // keys plays sfz NAME · susynth-glicol instruments install NAME fetches one"},
 	{"Plug-ins", "CLAP and VST3 plug-ins on this computer: // lead plays NAME, or // lead through NAME for an effect · the Plug-ins page has their controls"},
 	{"Sample banks", "your WAV folders in the samples folder: \\bank, or \\bank_2 for its third file"},
 }
@@ -541,6 +555,7 @@ var helpLines = []helpLine{
 	{key: "mul  add  sig  pan ~p", text: "levels and ranges; pan needs a ~chain (pan with a number fails in Glicol 0.13.5)"},
 	{key: "// lead plays Surge XT", text: "the chain's notes play a plug-in instrument in place of Glicol's synth (whose attack and decay say how long each is held); Glicol's sound stands in while it loads"},
 	{key: "// set \"Surge XT\" \"Cutoff\" 0.4", text: "set a plug-in's control as the set runs (i on a control writes it); a knob turned since stays until the number changes"},
+	{key: "// keys plays sfz piano", text: "the chain's notes play an SFZ instrument on the built-in player: one installed (susynth-glicol instruments install piano) or an .sfz file"},
 	{key: "// lead through Valhalla Room", text: "the chain's sound goes through an effect plug-in; more lines, more effects, in order · add preset NAME to load one of its presets"},
 	{key: "o: ~input >> lpf 800.0 1.0", text: "live input (turn on Audio input in Settings): a microphone or a guitar through Glicol"},
 	{key: "// bpm 140", text: "the tempo, in a comment of its own (Glicol has no word for it); 120 if none"},

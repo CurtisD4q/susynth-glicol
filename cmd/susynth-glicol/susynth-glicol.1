@@ -80,6 +80,10 @@ List the audio outputs and MIDI devices found.
 .BR plugins " [\fIname\fR]"
 List the CLAP and VST3 plug-ins found, or one plug-in's controls and presets.
 .TP
+.BR instruments " [\fBinstall\fR | \fBremove\fR \fIname\fR…]"
+List the free SFZ instruments (a piano, a Rhodes, a double bass plucked and bowed, a
+drum kit), or fetch or delete them.
+.TP
 .BR link " [\fB\-bpm\fR \fIn\fR]"
 Watch the Link session on the network: its peers, tempo and beat.
 .TP
@@ -259,6 +263,14 @@ The chain's sound goes through the effect. More lines add more effects, in order
 .TP
 .B "// lead plays Surge XT preset Warm Pad"
 Loads one of its presets (part of a name will do), or a preset file.
+.TP
+.B "// keys plays sfz piano"
+The chain's notes play an SFZ instrument on the built-in player, in place of
+Glicol's synth: one installed with
+.BR "susynth\-glicol instruments install piano" ,
+or the path of any
+.I .sfz
+file. No plug-in is needed.
 .PP
 The Plug-ins page lists them, sets their controls, and writes these lines for you
 (Enter on one installed). They run in a helper program,

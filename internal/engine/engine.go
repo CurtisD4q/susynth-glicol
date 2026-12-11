@@ -65,6 +65,9 @@ type Hit struct {
 	// change to a plug-in's parameters, which makes no sound.
 	Plugin    *PluginNote
 	PluginSet *PluginSet
+	// FromChain marks a sample a chain's note plays (an SFZ instrument's):
+	// the note is on the roll and sent to the outputs already, as a chain's.
+	FromChain bool
 
 	// made ahead of time by Schedule, off the render thread (prepare.go)
 	voice   *Voice
@@ -209,10 +212,15 @@ type Engine struct {
 	journal *journal.Journal // live moves, when set (journal.go)
 
 	// live input (input.go)
-	input      InputFeed
-	chains     ChainFeed // Glicol's chains, as sound (chains.go)
-	chainNames []string  // the chains of the last block
-	inBlock    []float32
+	input       InputFeed
+	chains      ChainFeed // Glicol's chains, as sound (chains.go)
+	chainNames  []string  // the chains of the last block
+	sfzWait     bool      // an SFZ note waits for its samples (a render)
+	sfzMissed   int       // SFZ notes left out while their samples were read
+	sfzRand     uint64    // chance, for instruments that choose samples by it
+	blockChains []string  // this block's chains and their sound, taken before its hits start
+	blockBufs   [][]float32
+	inBlock     []float32
 
 	// stems (stems.go)
 	plugins   plugin.Host    // third-party instruments, when set (plugins.go)
@@ -634,6 +642,9 @@ func (e *Engine) renderInto(mix []float32) []float32 {
 		}
 	}()
 	clear(mix)
+	// the chains first: the notes they play on the built-in player (an
+	// SFZ instrument) start with this block's hits
+	e.blockChains, e.blockBufs = e.takeChains(n, e.takeInput(n))
 	e.startHits(n)
 	if d := time.Since(began); d > e.stat.setupMax {
 		e.stat.setupMax = d
@@ -734,7 +745,7 @@ func (e *Engine) startHits(n int) {
 		t.hist = append(t.hist, stamp{h.At, h.Label})
 		t.lastHit = h.At
 		t.src = h.Word
-		if rn := rollNote(h, t); !rn.rest() {
+		if rn := rollNote(h, t); !rn.rest() && !h.FromChain {
 			if t.touch == nil {
 				t.touch = map[string]rollTouch{}
 			}
@@ -752,7 +763,7 @@ func (e *Engine) startHits(n int) {
 		if off < 0 {
 			off = 0
 		}
-		if len(e.outputs) > 0 {
+		if len(e.outputs) > 0 && !h.FromChain {
 			if at := e.wallAt(e.samples + off); !at.IsZero() {
 				e.emit(Event{Kind: KindNote, At: at, Track: t.id, Word: h.Word, Params: h.Params,
 					Dur: time.Duration(h.Gate) * time.Second / SampleRate, BPM: e.bpm})
@@ -856,9 +867,8 @@ func (e *Engine) renderVoice(i int) {
 }
 
 func (e *Engine) mixVoices(mix []float32, n int) {
-	// live input first: Glicol's ~input plays it in the same block
-	in := e.takeInput(n)
-	chainNames, chainBufs := e.takeChains(n, in)
+	in := e.inBlock[:2*n] // taken with the chains (renderInto)
+	chainNames, chainBufs := e.blockChains, e.blockBufs
 	solo := e.anySolo()
 	type gainRamp struct{ from, to float32 }
 	gains := map[int]gainRamp{auditionTrack: {1, 1}}
@@ -1004,8 +1014,9 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		if pre, ok := e.chainPre[name]; ok {
 			out, scale = pre, 1 // through its plug-ins, at full scale already
 		}
-		// with the internal synth off, only the outputs (MIDI, OSC) play
-		if t == nil || len(out) < 2*n || !e.internal {
+		// with the internal synth off, only the outputs (MIDI, OSC) play;
+		// a chain on an SFZ instrument is heard by its samples
+		if t == nil || len(out) < 2*n || !e.internal || e.chainSFZ(name) {
 			continue
 		}
 		gr := gains[t.id]
