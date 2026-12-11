@@ -38,6 +38,8 @@ const (
 	setMidiClock
 	setMidiIn
 	setMidiLearn
+	setPlugins
+	setPluginScan
 	setSamples
 	setAutoLoad
 	setRefresh
@@ -85,10 +87,12 @@ var settingRows = [numSettings]settingRow{
 	setMidiClock:   {"MIDI clock", "send clock, start and stop to the MIDI output, so external gear follows the tempo"},
 	setMidiIn:      {"MIDI input", "knobs for MIDI learn on the Mixer · ←→ all devices, one, or off · Enter to type a path"},
 	setMidiLearn:   {"MIDI learn", "knobs tied to faders: press l on a Mixer strip, then move the knob · Enter forgets them all"},
+	setPlugins:     {"Plug-ins", "CLAP and VST3 plug-ins, for a chain's notes (// lead plays NAME) or its sound (// lead through NAME) · Enter adds folders to look in, and looks again"},
+	setPluginScan:  {"Look for plug-ins", "Enter looks through the plug-in folders again, for ones installed since susynth-glicol started (the Plug-ins page: r)"},
 	setSamples:     {"Samples", "Enter reloads the samples folder (one sub-folder per bank of .wav files)"},
 	setAutoLoad:    {"Reopen last set", "load the set you were editing when susynth-glicol starts"},
 	setRollMotion:  {"Piano roll motion", "smooth slides the roll by eighths of a character; steps moves it a whole character at a time, for a font that draws part blocks with gaps"},
-	setPlayPage:    {"Play page", "code and a tool beside it (Tracks, the piano roll, the Mixer, the log or Sounds), or the code alone with the whole width · Alt+r 0 and Alt+r 1-5 do the same from the editor"},
+	setPlayPage:    {"Play page", "code and a tool beside it (Tracks, the piano roll, the Mixer, the log, Sounds or Plug-ins), or the code alone with the whole width · Alt+r 0 and Alt+r 1-6 do the same from the editor"},
 	setRefresh:     {"Screen refresh", "how often the screen redraws: 60 Hz is smoothest; 30 or 15 Hz is lighter on slow terminals"},
 	setViewTerm:    {"Viewer terminal", "what Alt+v opens a page's window in: auto finds yours (kitty, WezTerm, GNOME Terminal, Terminal…) · Enter to give your own, e.g. myterm -e {cmd}"},
 }
@@ -152,6 +156,8 @@ func (a *App) settingValue(i int) string {
 		return txt.Count(a.linkQuantum(), "beat")
 	case setLinkOffset:
 		return fmt.Sprintf("%+d ms", a.cfg.LinkOffset)
+	case setPluginScan:
+		return "Enter"
 	case setChangeOn:
 		return map[string]string{"bar": "next bar", "now": "at once"}[a.changeOn()]
 	case setInternal:
@@ -191,6 +197,14 @@ func (a *App) settingValue(i int) string {
 			return "nothing learnt"
 		}
 		return txt.Count(len(a.cfg.MidiMap), "knob") + " learnt"
+	case setPlugins:
+		if a.plugs == nil {
+			if a.plugWhy == "" {
+				return "off"
+			}
+			return "off: " + a.plugWhy
+		}
+		return plugCount(a.plugs.Found()) + " found"
 	case setSamples:
 		n := 0
 		for _, b := range synth.Banks() {
@@ -293,6 +307,11 @@ func (a *App) changeSetting(i, d int, enter bool) {
 	case setLinkOffset:
 		a.cfg.LinkOffset = max(-250, min(250, a.cfg.LinkOffset+d))
 		a.applyLinkTiming()
+	case setPluginScan:
+		if enter {
+			a.rescanPlugins()
+		}
+		return
 	case setChangeOn:
 		if a.changeOn() == "bar" {
 			a.cfg.ChangeOn = "now"
@@ -320,6 +339,11 @@ func (a *App) changeSetting(i, d int, enter bool) {
 	case setViewTerm:
 		if enter {
 			a.startPrompt("viewterm", "viewer terminal ({cmd} is the viewer; empty: find one): ", a.cfg.ViewTerm)
+		}
+		return
+	case setPlugins:
+		if enter {
+			a.startPrompt("plugindirs", "more plug-in folders (a:b): ", a.cfg.PluginDirs)
 		}
 		return
 	case setOSCIn:

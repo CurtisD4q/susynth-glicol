@@ -1,0 +1,98 @@
+package glicol
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Glicol's language has no word for a plug-in, so a set says it in a
+// comment, as it says its tempo:
+//
+//	// lead plays Surge XT
+//	// lead plays Surge XT preset Warm Pad
+//	// lead through Dragonfly Room Reverb
+//
+// "plays" gives the chain's notes to an instrument, in place of Glicol's
+// synth; "through" puts the chain's sound through an effect (several, in
+// order of their lines). The name is the plug-in's, as the Plug-ins page
+// lists it; a preset is the plug-in's own name for one, or a file.
+var plugLine = regexp.MustCompile(`^\s*//\s*(~?[A-Za-z][A-Za-z0-9_]*)\s+(plays|through)\s+(.+?)\s*$`)
+
+// PlugUse is one plug-in a set names in such a comment.
+type PlugUse struct {
+	Chain  string
+	Effect bool   // through: an effect; plays: an instrument
+	Name   string // the plug-in
+	Preset string
+	Line   int // from 1
+}
+
+// Plugs are the plug-ins the code names, in the order of their lines.
+func Plugs(code string) []PlugUse {
+	var out []PlugUse
+	for i, line := range strings.Split(code, "\n") {
+		m := plugLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		u := PlugUse{Chain: m[1], Effect: m[2] == "through", Name: m[3], Line: i + 1}
+		if name, preset, ok := strings.Cut(u.Name, " preset "); ok {
+			u.Name, u.Preset = strings.TrimSpace(name), strings.TrimSpace(preset)
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
+// PlugLine is the comment that says chain plays (or goes through) a
+// plug-in.
+func PlugLine(chain, name string, effect bool, preset string) string {
+	verb := "plays"
+	if effect {
+		verb = "through"
+	}
+	s := "// " + chain + " " + verb + " " + name
+	if preset != "" {
+		s += " preset " + preset
+	}
+	return s
+}
+
+// A comment can also set a plug-in's control as the set runs:
+//
+//	// set "Surge XT" "Filter 1 Cutoff" 0.42
+//
+// The plug-in and the control are quoted, as their names have spaces.
+var plugSetLine = regexp.MustCompile(`^\s*//\s*set\s+"([^"]+)"\s+"([^"]+)"\s+([-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)\s*$`)
+
+// PlugSet is one control the code sets in such a comment.
+type PlugSet struct {
+	Plug, Control string
+	Value         float64
+	Line          int // from 1
+}
+
+// PlugSets are the controls the code sets, in the order of their lines.
+func PlugSets(code string) []PlugSet {
+	var out []PlugSet
+	for i, line := range strings.Split(code, "\n") {
+		m := plugSetLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		v, err := strconv.ParseFloat(m[3], 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			continue
+		}
+		out = append(out, PlugSet{Plug: m[1], Control: m[2], Value: v, Line: i + 1})
+	}
+	return out
+}
+
+// PlugSetLine is the comment that sets plug's control to v.
+func PlugSetLine(plug, control string, v float64) string {
+	return fmt.Sprintf("// set %q %q %s", plug, control, strconv.FormatFloat(v, 'g', 5, 64))
+}

@@ -7,6 +7,7 @@ import (
 
 	mint "github.com/CurtisD4q/min-kit"
 	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/plugin"
 )
 
 // The Mixer page is a mixing desk: a channel strip for every loop that is
@@ -230,12 +231,35 @@ func (a *App) meterStyle(db float64) style {
 	return a.th.GutterOK
 }
 
-// sourceTag is what makes a strip's sound: for a Glicol chain, Glicol.
+// sourceTag is what makes a strip's sound, and for a plug-in how it is.
 func (a *App) sourceTag(t engine.TrackView) (string, style) {
-	if src := soundName(t.Src); src != "" {
-		return src, a.th.Muted
+	if t.Plugin == "" {
+		if src := soundName(t.Src); src != "" {
+			return src, a.th.Muted
+		}
+		return "—", a.th.Muted
 	}
-	return "—", a.th.Muted
+	switch t.PluginStatus {
+	case plugin.Ready:
+		return "◆ " + t.Plugin, a.th.GutterOK
+	case plugin.Pending:
+		return "◌ " + t.Plugin, a.th.Pending
+	}
+	return "! " + t.Plugin, a.th.GutterErr // a built-in synth is standing in
+}
+
+// plugNote says in words how a strip's plug-in is, for the line under the
+// desk.
+func plugNote(t engine.TrackView) string {
+	switch {
+	case t.Plugin == "":
+		return ""
+	case t.PluginStatus == plugin.Ready:
+		return " · plays the plug-in " + t.Plugin
+	case t.PluginStatus == plugin.Pending:
+		return " · the plug-in " + t.Plugin + " is loading or restarting: its notes are skipped until it is ready"
+	}
+	return " · the plug-in " + t.Plugin + " would not load: Glicol's own sound plays in its place (see the Plug-ins page)"
 }
 
 // mixerKey is a key on the Mixer page.
@@ -478,7 +502,7 @@ func (a *App) drawMixerRows(f *frame, w, h int, v engine.View) {
 			f.text(x+14, y, src, ss, w-x-15)
 		case line == n:
 			if n == 0 {
-				f.text(1, y, "no loops are playing: ^P on the Play page starts the set", th.Muted, w-2)
+				f.text(1, y, "no chains are playing: ^P on the Play page starts the set", th.Muted, w-2)
 			}
 		case line == n+1:
 			f.text(1, y, "MASTER", th.Pane, nameW)
@@ -567,7 +591,7 @@ func (a *App) drawMixerTiny(f *frame, w, h int, v engine.View) {
 		}
 	}
 	if n == 0 && rows >= 1 && h >= 2 {
-		f.text(1, 1, "no loops playing", th.Muted, w-1)
+		f.text(1, 1, "no chains playing", th.Muted, w-1)
 	}
 	if h < 2 && n > 0 && !onMaster {
 		return
@@ -607,6 +631,9 @@ func (a *App) mixerHint() string {
 	}
 	t := v.Tracks[a.ps.strip]
 	src, _ := a.sourceTag(t)
+	if t.Plugin != "" && !strings.HasPrefix(src, "◆") {
+		src += strings.TrimPrefix(plugNote(t), " · the plug-in "+t.Plugin) // loading, or a stand-in plays
+	}
 	fx := "no fx"
 	if len(t.FX) > 0 {
 		fx = strings.Join(t.FX, "›")

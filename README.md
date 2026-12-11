@@ -18,7 +18,9 @@ Link on, the first run starts on the session's bar line. The piano roll shows ev
 Glicol's `seq` nodes play, and `susynth-glicol midi` writes them to a MIDI file. The
 same notes can go to a MIDI output and to SuperDirt as they play; `~input` brings live
 audio into the code; and OSC messages (`/glicol/amp 0.2`) move numbers in the code as
-it plays.
+it plays. CLAP and VST3 plug-ins play a chain's notes or take its sound, named in a
+comment: `// lead plays Surge XT`, `// lead through Valhalla Room`. They run in a helper
+program, `susynth-plughost`, so one that crashes cannot take the music down.
 
 ```sh
 make build
@@ -90,8 +92,8 @@ no Rust.
 ## Built with pmin
 
 susynth-glicol is a program built with [pmin](https://github.com/CurtisD4q/pmin) (tier
-`example` in `pmin.json`), on min-base, min-contracts, min-kit and min-media, vendored like
-the rest.
+`example` in `pmin.json`), on min-base, min-contracts, min-kit, min-media, min-sys and
+min-tools, vendored like the rest.
 
 ## Licence
 

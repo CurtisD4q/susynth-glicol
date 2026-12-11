@@ -205,7 +205,9 @@ func (a *App) paintTracks(p *mint.Paint, v engine.View, pl *place) {
 			tag("lp "+hzLabel(t.LPF), th.SoloTag)
 		}
 		if !slim {
-			if src := soundName(t.Src); src != "" {
+			if t.Plugin != "" {
+				tag(a.sourceTag(t)) // a plug-in plays this loop: its name, and how it is
+			} else if src := soundName(t.Src); src != "" {
 				tag(src, th.Muted)
 			}
 		}

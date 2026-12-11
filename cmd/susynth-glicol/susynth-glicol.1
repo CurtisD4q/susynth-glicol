@@ -77,6 +77,9 @@ and its third file with
 .B devices
 List the audio outputs and MIDI devices found.
 .TP
+.BR plugins " [\fIname\fR]"
+List the CLAP and VST3 plug-ins found, or one plug-in's controls and presets.
+.TP
 .BR link " [\fB\-bpm\fR \fIn\fR]"
 Watch the Link session on the network: its peers, tempo and beat.
 .TP
@@ -240,6 +243,40 @@ with
 Glicol 0.13.5 fails on
 .B pan
 with a number, so that is refused.
+.SH PLUG-INS
+CLAP and VST3 plug-ins are named in comments, as the tempo is:
+.TP
+.B "// lead plays Surge XT"
+The chain
+.BR lead 's
+notes play the instrument in place of Glicol's synth. The synth after the
+.B seq
+still says how long each note is held (its attack and decay). Until the
+plug-in has loaded, or if it will not, Glicol's own sound plays.
+.TP
+.B "// lead through Valhalla Room"
+The chain's sound goes through the effect. More lines add more effects, in order.
+.TP
+.B "// lead plays Surge XT preset Warm Pad"
+Loads one of its presets (part of a name will do), or a preset file.
+.PP
+The Plug-ins page lists them, sets their controls, and writes these lines for you
+(Enter on one installed). They run in a helper program,
+.BR susynth\-plughost ,
+installed beside susynth\-glicol, so one that crashes cannot stop the music. A
+plug-in's sound is kept with the set when it is saved. CLAP plug-ins are looked for
+in
+.I ~/.clap
+and
+.I /usr/lib/clap
+(and
+.BR CLAP_PATH ),
+VST3 in
+.I ~/.vst3
+and
+.I /usr/lib/vst3
+(and
+.BR VST3_PATH ).
 .SH OTHER SYNTHS, AND MESSAGES IN
 The notes Glicol's
 .B seq
@@ -327,6 +364,9 @@ Where those folders go when
 or
 .B SUSYNTH_CACHE
 is not set.
+.TP
+.BR CLAP_PATH ", " VST3_PATH
+More folders to look for plug-ins in.
 .SH EXIT STATUS
 0 when the command did what was asked, 1 when it could not or found errors
 .RB ( check ,

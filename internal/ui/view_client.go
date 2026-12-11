@@ -27,10 +27,13 @@ func View(page string, to int, socket string) error {
 	cl := &viewClient{theme: cfg.Theme, hz: max(cfg.FrameHz, 15), page: p, dir: viewDir(), to: to, socket: socket, status: "looking for susynth…"}
 	(&App{th: themeByName(cl.theme)}).usePalette() // the main window's colours
 	go cl.connect()
-	fmt.Fprintf(os.Stdout, "\x1b]2;susynth-glicol · %s\x07", p.title) // the window's title
+	fmt.Fprintf(os.Stdout, "\x1b]2;susynth · %s\x07", p.title) // the window's title
 	icon := pageIcons[pagePlay]
 	if p.name == "mixer" {
 		icon = pageIcons[pageMixer]
+	}
+	if strings.HasPrefix(p.name, plugViewPrefix) {
+		icon = pageIcons[pagePlugins]
 	}
 	app := &mint.App{
 		Title: "◇ susynth", Crumb: "◇ susynth",
@@ -227,8 +230,11 @@ func (cl *viewClient) grab(c *mint.Ctx, mk *mint.Key) bool {
 	return true
 }
 
-// bandTitle is the window's name on its band, in small letters, as every
-// pane's is.
+// bandTitle is the window's name on its band: a tool's in small letters,
+// as every pane's is; a plug-in's as its maker wrote it.
 func (cl *viewClient) bandTitle() string {
+	if strings.HasPrefix(cl.page.name, plugViewPrefix) {
+		return cl.page.title
+	}
 	return strings.ToLower(cl.page.title)
 }

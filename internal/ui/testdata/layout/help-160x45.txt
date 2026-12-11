@@ -5,15 +5,15 @@
    In the editor on Play, m types the letter: press Alt+m there.                                       █ │     Mixer                                  Alt+r 3
    Alt+f  /  Alt+b        next / previous page                                                         █ │     Log                                    Alt+r 4
    Esc                    from any page, back to Play                                                  █ │     Sounds                                 Alt+r 5
-   Shortcuts are Alt+key: hold Alt and press the key (on a Mac, set Option to act as Meta).            █ │     Code only                              Alt+r 0
-   KEYS ON EACH PAGE                                                                                   █ │
-   Sets                   ↑↓ select · Enter load · n new · d delete (asks first)                       █ │   A NEW WINDOW
-   Recordings             ↑↓ select · Enter show the path · d delete (asks first)                      █ │     Tracks                                 Alt+v 1
-   Sounds                 ↑↓ select · ←→ fold a group · Enter or i insert the example at the end       █ │     Piano roll                             Alt+v 2
-   of the set                                                                                          █ │     Mixer                                  Alt+v 3
-   Settings               ↑↓ select · ←→ change · Enter edit or reload where it says so                █ │     Log                                    Alt+v 4
-   Help                   ↑↓ PgUp PgDn scroll · Tab the Layout rows: Enter shows a tool beside the     █ │   a window takes its page's keys; q closes it
-   code, or opens a page in a window of its own                                                        █ │
+   Shortcuts are Alt+key: hold Alt and press the key (on a Mac, set Option to act as Meta).            █ │     Plug-ins                               Alt+r 6
+   KEYS ON EACH PAGE                                                                                   █ │     Code only                              Alt+r 0
+   Sets                   ↑↓ select · Enter load · n new · d delete (asks first)                       █ │
+   Recordings             ↑↓ select · Enter show the path · d delete (asks first)                      █ │   A NEW WINDOW
+   Sounds                 ↑↓ select · ←→ fold a group · Enter or i insert the example at the end       █ │     Tracks                                 Alt+v 1
+   of the set                                                                                          █ │     Piano roll                             Alt+v 2
+   Settings               ↑↓ select · ←→ change · Enter edit or reload where it says so                █ │     Mixer                                  Alt+v 3
+   Help                   ↑↓ PgUp PgDn scroll · Tab the Layout rows: Enter shows a tool beside the     █ │     Log                                    Alt+v 4
+   code, or opens a page in a window of its own                                                          │   a window takes its page's keys; q closes it
    Mixer                  ←→ strip · ↑↓ its fader · u mute · s solo · , . filter · 0 back to 100%        │
    · Tab the master's controls                                                                           │
    Tracks                 ↑↓ choose a track · ←→ its level · u mute · s solo · , . filter · 0 back       │

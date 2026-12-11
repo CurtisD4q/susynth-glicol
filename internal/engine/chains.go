@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/susynth/susynth-glicol/internal/plugin"
 	"github.com/susynth/susynth-glicol/internal/synth"
 )
 
@@ -132,6 +133,7 @@ func (e *Engine) playChainNotes(notes []ChainNote) {
 	spb := 60 / e.bpm * SampleRate
 	for _, cn := range notes {
 		e.emitChainNote(cn, spb)
+		e.chainPluginNote(cn, spb)
 	}
 	for _, cn := range notes {
 		t := e.track(cn.Chain)
@@ -203,4 +205,118 @@ func (e *Engine) emitChainNote(cn ChainNote, spb float64) {
 	}
 	ev.Dur = time.Duration(length / SampleRate * float64(time.Second))
 	e.emit(ev)
+}
+
+// ChainPlug is what a chain plays through plug-ins: an instrument that
+// plays its notes in place of Glicol's synth, and effects its sound goes
+// through, in order. The set says so in comments (glicol.Plugs).
+type ChainPlug struct {
+	Instrument string
+	Effects    []string
+	// Velocity is how hard the instrument's notes are played, 0..1.
+	Velocity float64
+}
+
+// SetChainPlugs says which chains play plug-ins (nil: none). The plug-ins
+// must have been asked for (plugin.Host's Want and WantFX). Until an
+// instrument is ready, and if it will not load, Glicol's own sound plays.
+func (e *Engine) SetChainPlugs(m map[string]ChainPlug) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for name, cp := range e.chainPlugs {
+		if cp.Instrument != "" && m[name].Instrument != cp.Instrument && e.plugins != nil {
+			// the chain no longer plays it: let its notes go
+			kept := e.plugOffs[:0]
+			for _, o := range e.plugOffs {
+				if o.name == cp.Instrument {
+					e.plugins.Note(o.name, false, o.key, 0, 0)
+					continue
+				}
+				kept = append(kept, o)
+			}
+			e.plugOffs = kept
+		}
+	}
+	e.chainPlugs = m
+}
+
+// chainInstrument is the instrument chain plays, when it is ready to.
+// e.mu is held.
+func (e *Engine) chainInstrument(chain string) string {
+	cp := e.chainPlugs[chain]
+	if cp.Instrument == "" || e.plugins == nil || e.plugins.Status(cp.Instrument) != plugin.Ready {
+		return ""
+	}
+	return cp.Instrument
+}
+
+// chainPluginNote plays a chain's note on its instrument: as long as its
+// synth's attack and decay (a beat at most when not known), as hard as
+// the chain says. e.mu is held.
+func (e *Engine) chainPluginNote(cn ChainNote, spb float64) {
+	name := e.chainInstrument(cn.Chain)
+	if name == "" || cn.Note <= 0 {
+		return
+	}
+	t := e.track(cn.Chain)
+	e.number(t)
+	gate := spb / 4
+	if cn.Length > 0 {
+		gate = min(cn.Length*SampleRate, 4*spb)
+	}
+	vel := e.chainPlugs[cn.Chain].Velocity
+	if vel <= 0 {
+		vel = 0.8
+	}
+	h := Hit{At: e.samples + int64(cn.Frame), Track: cn.Chain, Gate: int(gate),
+		Params: synth.Params{Note: cn.Note, Gain: 1}, Plugin: &PluginNote{Name: name, Velocity: vel}}
+	e.pluginNote(h, t, cn.Frame)
+}
+
+// chainsThroughPlugins makes this block's sound for each chain that plays
+// plug-ins: its instrument's in place of Glicol's (once it is ready), then
+// through its effects. It returns the instruments it took the sound of,
+// which are not heard again by themselves. e.mu is held.
+func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, n int) map[string]bool {
+	clear(e.chainPre)
+	if len(e.chainPlugs) == 0 || e.plugins == nil {
+		return nil
+	}
+	if e.chainPre == nil {
+		e.chainPre, e.chainBuf = map[string][]float32{}, map[string][]float32{}
+	}
+	taken := map[string]bool{}
+	fx, _ := e.plugins.(plugin.FXHost)
+	for c, name := range names {
+		cp, ok := e.chainPlugs[name]
+		if !ok || len(bufs[c]) < 2*n {
+			continue
+		}
+		buf := e.chainBuf[name]
+		if cap(buf) < 2*n {
+			buf = make([]float32, 2*n)
+			e.chainBuf[name] = buf
+		}
+		buf = buf[:2*n]
+		clear(buf)
+		if inst := e.chainInstrument(name); inst != "" {
+			taken[inst] = true
+			if out := e.plugins.Out(inst); len(out) >= 2*n {
+				for i := range buf {
+					buf[i] = out[i] * 0.8 // as a plug-in's sound is heard on a track
+				}
+			}
+		} else {
+			for i := range buf {
+				buf[i] = bufs[c][i] * chainScale
+			}
+		}
+		if fx != nil {
+			for _, f := range cp.Effects {
+				fx.Process(f, buf, nil) // not ready, or late: the sound goes by unchanged
+			}
+		}
+		e.chainPre[name] = buf
+	}
+	return taken
 }

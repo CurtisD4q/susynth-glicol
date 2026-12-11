@@ -111,6 +111,16 @@ func (a *App) forget(target string) {
 	a.say("the knob for "+targetName(target)+" is forgotten", false)
 }
 
+// learnt is the control tied to a target, as a short mark ("cc21").
+func (a *App) learnt(target string) string {
+	for _, b := range a.cfg.MidiMap {
+		if b.Target == target {
+			return fmt.Sprintf("cc%d", b.Control)
+		}
+	}
+	return ""
+}
+
 func targetName(target string) string {
 	switch kind, rest, _ := strings.Cut(target, ":"); kind {
 	case "master":
@@ -137,6 +147,17 @@ func (a *App) moveTarget(target string, v float64) {
 				a.eng.AdjustLevel(t.ID, v*1.25-t.Level)
 			}
 		}
+	case "plugin":
+		name, control, _ := strings.Cut(rest, "\x1f")
+		if a.plugs == nil {
+			return
+		}
+		for _, p := range a.plugs.Params(name) {
+			if p.Name == control {
+				a.setPlug(name, control, p.Min+v*(p.Max-p.Min))
+				a.plugTouched = true
+			}
+		}
 	}
 }
 
@@ -154,4 +175,10 @@ func (a *App) setMaster(set engine.MixerSet) {
 			a.eng.NoteMove("master", "mixer", k, num(v))
 		}
 	}
+}
+
+// setPlug changes a plug-in's control by hand, and notes the move.
+func (a *App) setPlug(name, control string, v float64) {
+	a.plugs.Set(name, control, v, 0)
+	a.eng.NoteMove("plugin:"+name, "set", control, num(v))
 }

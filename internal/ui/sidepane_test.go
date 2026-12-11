@@ -37,13 +37,14 @@ func TestAltRChoosesThePanesTool(t *testing.T) {
 		{[]key{altKey('r'), rk('+')}, sideLog},
 		{[]key{altKey('r'), altKey('-')}, sideMixer},
 		{[]key{altKey('r'), altKey('5')}, sideSounds},
-		{[]key{altKey('r'), rk('=')}, sideSounds}, // after the last tool: the code alone
-		{[]key{altKey('r'), rk('=')}, sideTracks}, // and round the end
-		{[]key{altKey('r'), rk('-')}, sideTracks}, // back to the code alone
-		{[]key{altKey('r'), rk('-')}, sideSounds},
-		{[]key{altKey('r'), rk('9')}, sideSounds},
-		{[]key{altKey('r'), rk('x')}, sideSounds},
-		{[]key{altKey('r'), escKey}, sideSounds},
+		{[]key{altKey('r'), rk('6')}, sidePlugins},
+		{[]key{altKey('r'), rk('=')}, sidePlugins}, // after the last tool: the code alone
+		{[]key{altKey('r'), rk('=')}, sideTracks},  // and round the end
+		{[]key{altKey('r'), rk('-')}, sideTracks},  // back to the code alone
+		{[]key{altKey('r'), rk('-')}, sidePlugins},
+		{[]key{altKey('r'), rk('9')}, sidePlugins},
+		{[]key{altKey('r'), rk('x')}, sidePlugins},
+		{[]key{altKey('r'), escKey}, sidePlugins},
 		{[]key{altKey('r'), rk('4')}, sideLog},
 		{[]key{altKey('r'), rk('2')}, sideRoll},
 		{[]key{altKey('r'), rk('1')}, sideTracks},
@@ -114,6 +115,29 @@ func TestSoundsInThePane(t *testing.T) {
 func (a *App) withSideRows() (rows []soundRow) {
 	a.withSide(func() { rows = a.soundRows() })
 	return rows
+}
+
+// Plug-ins in the pane: the set's plug-ins; Enter opens one's controls,
+// + changes one, ← goes back to the list.
+func TestPlugInsInThePane(t *testing.T) {
+	a, _ := plugApp(t)
+	a.gotoPage(pagePlay)
+	press(a, altKey('r'), rk('6'), altKey('c'))
+	txt := sideText(a, 44, 24)
+	if !strings.Contains(txt, "in the set") {
+		t.Fatalf("the set's plug-ins in the pane:\n%s", txt)
+	}
+	press(a, key{kind: kEnter})
+	if a.sideps.plug == "" || a.ps.plug != "" {
+		t.Fatalf("Enter opens the controls in the pane only: pane %q, page %q", a.sideps.plug, a.ps.plug)
+	}
+	if txt := sideText(a, 44, 24); !strings.Contains(txt, a.sideps.plug+" · ") {
+		t.Errorf("its controls:\n%s", txt)
+	}
+	press(a, key{kind: kBackspace})
+	if a.sideps.plug != "" {
+		t.Error("Backspace goes back to the list")
+	}
 }
 
 // The Help page has the Layout rows (they were a page of their own) in a

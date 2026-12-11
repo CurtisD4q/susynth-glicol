@@ -8,7 +8,9 @@
     "min-base",
     "min-contracts",
     "min-kit",
-    "min-media"
+    "min-media",
+    "min-sys",
+    "min-tools"
   ],
   "status": "v0"
 }

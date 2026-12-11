@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
@@ -14,6 +15,18 @@ const (
 	sliderKnob  = '●'
 	sliderSpace = '·'
 )
+
+// slider is a value as a bar w cells wide: ━ up to the knob ●, then ·.
+func slider(v, lo, hi float64, w int) string {
+	if w < 2 {
+		return ""
+	}
+	at := 0
+	if hi > lo {
+		at = int(math.Round((v - lo) / (hi - lo) * float64(w-1)))
+	}
+	return sliderAt(at, w)
+}
 
 // sliderAt is a slider w cells wide with its knob in cell at (0 is the
 // left end), for scales that are not straight lines, such as the Mixer's

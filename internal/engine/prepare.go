@@ -32,11 +32,11 @@ func (e *Engine) prepare(hs []Hit) []Hit {
 	for i := range hs {
 		h := &hs[i]
 		switch {
-		case h.Raw != nil, h.TrackCtl != nil, h.OSC != nil, h.Mix != nil, h.Ctl != nil:
+		case h.Raw != nil, h.TrackCtl != nil, h.PluginSet != nil, h.OSC != nil, h.Mix != nil, h.Ctl != nil:
 		case h.Unit != nil:
 			op := h.Unit
 			name, _, _ := strings.Cut(op.Name, "\x1f")
-			if op.Op != "open" {
+			if op.Op != "open" || strings.HasPrefix(name, plugUnitPrefix) {
 				continue
 			}
 			b := op.BPM
@@ -47,7 +47,7 @@ func (e *Engine) prepare(hs []Hit) []Hit {
 				b = bpm
 			}
 			h.proc, h.procBPM = synth.NewFX(name, SampleRate, e.fxOptions(name, op.Opts, b)), b
-		case h.Word != "":
+		case h.Plugin == nil && h.Word != "":
 			if v, err := synth.New(h.Word, SampleRate, 0, h.Gate, h.Params, e.prep.n.Add(1)); err == nil {
 				h.voice = v
 			}

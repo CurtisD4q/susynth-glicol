@@ -26,6 +26,11 @@ func down(a *App, draw func() string, n int) {
 	draw()
 }
 
+func typed(a *App, draw func() string, r string) {
+	a.grab(nil, &mint.Key{Name: r})
+	draw()
+}
+
 func TestSoundsDescriptionFollowsTheCursor(t *testing.T) {
 	a, draw := shownApp(t, pageSounds)
 	down(a, draw, 2)

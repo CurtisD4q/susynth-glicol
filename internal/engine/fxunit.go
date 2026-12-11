@@ -109,6 +109,10 @@ func (e *Engine) unitOp(h Hit) {
 		if bpm <= 0 {
 			bpm = e.bpm
 		}
+		if strings.HasPrefix(op.Name, plugUnitPrefix) {
+			e.openPlugUnit(h, bpm)
+			return
+		}
 		proc := h.proc
 		if proc == nil || h.procBPM != bpm { // not made ahead, or the tempo has moved since
 			proc = synth.NewFX(op.Name, SampleRate, e.fxOptions(op.Name, op.Opts, bpm))
@@ -146,7 +150,9 @@ func (e *Engine) unitOp(h Hit) {
 			bus.Opts["mix"] = 1
 		}
 		h.Unit = &bus
-		if proc := synth.NewFX(op.Name, SampleRate, e.fxOptions(op.Name, bus.Opts, bpm)); proc != nil {
+		if strings.HasPrefix(op.Name, plugUnitPrefix) {
+			e.openPlugUnit(h, bpm)
+		} else if proc := synth.NewFX(op.Name, SampleRate, e.fxOptions(op.Name, bus.Opts, bpm)); proc != nil {
 			u := &fxUnit{id: op.ID, name: op.Name, proc: proc, preAmp: 1, amp: 1, preMix: 1, mix: 1, lastBusy: h.At, bpm: bpm, key: op.Key}
 			e.units = append(e.units, u)
 			if e.unitIdx == nil {
@@ -278,7 +284,7 @@ func (e *Engine) runUnits(mix []float32, n int) {
 			if u.dead || u.depth != d {
 				continue
 			}
-			if u.name == "record" {
+			if _, plug := u.proc.(*plugFX); plug || u.name == "record" {
 				here = append(here, u)
 			} else {
 				par = append(par, u)
@@ -476,34 +482,4 @@ func (e *Engine) runUnit(u *fxUnit) {
 		u.outHold.run(u.wet, to-u.inLat-unitLatency(u))
 	}
 	u.heard = in
-}
-
-// applyUnitOpts changes a unit's options: its levels, and its effect's.
-func (e *Engine) applyUnitOpts(u *fxUnit, o map[string]float64) {
-	if v, ok := o["pre_amp"]; ok {
-		u.preAmp = v
-	}
-	if v, ok := o["amp"]; ok {
-		u.amp = v
-	}
-	if v, ok := o["pre_mix"]; ok {
-		u.preMix = clampF(v, 0, 1)
-	}
-	if v, ok := o["mix"]; ok {
-		u.mix = clampF(v, 0, 1)
-	}
-	u.proc.Set(scaleBeats(o, u.bpm))
-}
-
-// has reports whether id is one of the unit's.
-func (u *fxUnit) has(id int64) bool {
-	if id == u.id {
-		return true
-	}
-	for _, m := range u.more {
-		if m == id {
-			return true
-		}
-	}
-	return false
 }

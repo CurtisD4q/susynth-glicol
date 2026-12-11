@@ -238,6 +238,10 @@ func (a *App) onRow(c *mint.Ctx, i int, k key) {
 
 // audition plays a sound from the Sounds page.
 func (a *App) audition(it soundItem) {
+	if it.plug != "" && a.plugs != nil {
+		a.auditionPlug(it.plug)
+		return
+	}
 	if it.word == "" {
 		a.say("effects change other sounds — i inserts an example to try", false)
 		return

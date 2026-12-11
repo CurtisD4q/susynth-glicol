@@ -26,7 +26,7 @@ import (
 // in any other Mint program; in the editor, where m is typed, it is Alt+m.
 
 // pageIcons are the pages' icons, in page order.
-var pageIcons = [numPages]string{"▶", "≡", "●", "♪", "⚙", "?", "▮", "▤", "▦"}
+var pageIcons = [numPages]string{"▶", "≡", "●", "♪", "⚙", "?", "▮", "▤", "▦", "◆"}
 
 // app is the Mint program: one page per item, no launch menu.
 func (a *App) app() *mint.App {
@@ -126,6 +126,8 @@ func (a *App) screen(p page) *mint.Screen {
 		}
 	case pageMixer:
 		a.mixerScreen(s)
+	case pagePlugins:
+		a.plugScreen(s)
 	case pageTracks:
 		s.TopTitle = pageNames[p]
 		s.TopInfo = func() string {
@@ -212,6 +214,12 @@ func (a *App) grab(c *mint.Ctx, mk *mint.Key) bool {
 	// the pages
 	// (and the Tracks page: its arrows choose a track and move its level)
 	own := (a.page == pageMixer || a.page == pageTracks) && !(k.kind == kRune && k.r == 'm' && !k.alt)
+	if a.page == pagePlugins && !k.alt && (k.kind == kLeft || k.kind == kRight) {
+		own = true // → opens a plug-in's controls
+	}
+	if a.page == pagePlugins && a.ps.plug != "" && !a.ps.presets && !(k.kind == kRune && k.r == 'm' && !k.alt) {
+		own = true // a plug-in's controls are susynth's own drawing, as the Mixer is
+	}
 	if a.tap != nil {
 		own = true // the tap test takes every key: Space taps
 	}
@@ -489,6 +497,8 @@ func (a *App) drawSidePane(f *frame, w, h int) (int, int) {
 		a.withSide(func() { a.drawMixer(f, w, h) })
 	case sideSounds:
 		a.withSide(func() { a.drawSideSounds(f, w, h) })
+	case sidePlugins:
+		a.withSide(func() { a.drawSidePlugins(f, w, h) })
 	default:
 		a.drawTracks(f, 0, 0, w, h, v, a.sidePlace())
 	}
