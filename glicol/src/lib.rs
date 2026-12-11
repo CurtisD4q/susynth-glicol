@@ -17,6 +17,9 @@ use glicol_synth::GlicolPara;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tools;
+
 /// Frames in one block. Glicol renders whole blocks only.
 pub const BLOCK: usize = 128;
 

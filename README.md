@@ -92,8 +92,9 @@ Then what susynth has and the first release did not, now done too:
    sound (`// lead through Valhalla Room`).
 4. **SFZ instruments** on the built-in player (`// keys plays sfz piano`).
 5. **Perform**: the set list, mixing a set in, and live moves written as `// move` comments.
-6. **bench**: `susynth-glicol bench` times Glicol's side of a set. (susynth's `events`
-   prints what Ruby says, so it has nothing to do here.)
+6. **bench**: `susynth-glicol bench` times Glicol's side of a set.
+7. **Native tools**: Rust `bench` and `events` for the crate, with kept events for a few
+   sets (below). Late effects on a chain are compensated, and SFZ chains go through effects.
 
 ## Build from source
 
@@ -106,6 +107,20 @@ Glicol's engine is the Rust crate in `glicol/`, around Glicol 0.13.5. The `glico
 tests it, builds it for WebAssembly and commits the result as
 `internal/glicolvm/glicol.wasm.gz`, which the Go program embeds: building the program needs
 no Rust.
+
+Two tools run the crate natively, for work on it:
+
+```sh
+cd glicol
+cargo run --release --example bench -- set.glicol    # Glicol's own speed; beside
+                                                     # susynth-glicol bench, the sandbox's cost
+cargo run --example events -- set.glicol 8 then.glicol  # every note and chain change the
+                                                     # host is told (then.glicol: given halfway)
+```
+
+The sets in `glicol/testdata/events` are kept with what `events` says of them, and `cargo
+test` compares: a change to the shim, or a newer Glicol, that changes what the host is told
+shows as a difference (`UPDATE_EVENTS=1 cargo test` keeps the new).
 
 ## Built with pmin
 
