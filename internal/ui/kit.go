@@ -26,7 +26,7 @@ import (
 // in any other Mint program; in the editor, where m is typed, it is Alt+m.
 
 // pageIcons are the pages' icons, in page order.
-var pageIcons = [numPages]string{"▶", "≡", "●", "♪", "⚙", "?", "▮", "▤", "▦", "◆"}
+var pageIcons = [numPages]string{"▶", "≡", "●", "♪", "⚙", "?", "◈", "▮", "▤", "▦", "◆"}
 
 // app is the Mint program: one page per item, no launch menu.
 func (a *App) app() *mint.App {
@@ -240,7 +240,9 @@ func (a *App) grab(c *mint.Ctx, mk *mint.Key) bool {
 			return true
 		}
 	}
+	before := a.ps.sel
 	a.handleKey(k)
+	a.followMove(k, before)
 	if a.quit {
 		c.Quit()
 		if a.rec != nil {
@@ -248,6 +250,14 @@ func (a *App) grab(c *mint.Ctx, mk *mint.Key) bool {
 		}
 	}
 	return true
+}
+
+// followMove keeps Mint's cursor on a set that [ or ] moved up or down the
+// set list.
+func (a *App) followMove(k key, before int) {
+	if a.page == pagePerform && a.scr != nil && k.kind == kRune && !k.alt && (k.r == '[' || k.r == ']') && before >= 0 {
+		a.scr.MoveCursor(a.ps.sel - before)
+	}
 }
 
 // mintMoves reports whether Mint handles k on a list page: moving, folding,
@@ -277,6 +287,10 @@ func (a *App) poll(*mint.Screen) bool {
 	a.pollSeq()
 	a.pollViews()
 	a.pollTap()
+	if a.eng.FadeDone() {
+		a.seq.StopOld()
+		a.say("the old set has faded out and stopped", false)
+	}
 	return true
 }
 
@@ -376,7 +390,7 @@ func (a *App) hints(p page) string {
 	}
 	switch p {
 	case pageSets:
-		return "↑↓ select   ⏎ load   n new   d delete   m pages   ^Q quit"
+		return "↑↓ select   ⏎ load   a set list   n new   d delete   m pages   ^Q quit"
 	case pageRecs:
 		return "↑↓ select   ⏎ path   d delete   m pages   ^Q quit"
 	case pageSounds:
@@ -391,6 +405,8 @@ func (a *App) hints(p page) string {
 		return "arrows move  u mute  s solo  , . filter  0 unity  l learn  Tab master"
 	case pageHelp:
 		return "↑↓ PgUp PgDn scroll   Tab Layout   ⏎ show or open   m pages   ^Q quit"
+	case pagePerform:
+		return "⏎ go live   i mix in   Alt+n/p next/previous   [ ] move   d remove   m pages"
 	}
 	return transport
 }

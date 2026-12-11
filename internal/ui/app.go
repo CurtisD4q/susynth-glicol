@@ -112,6 +112,7 @@ type App struct {
 	midiPorts   func() []string   // the devices it is listening to
 	midiCC      chan midi.Message // control changes waiting for the next frame
 	learning    string            // MIDI learn: the target waiting for a knob to move
+	movesUpTo   uint64            // the last live move Alt+w has written
 	midiInPath  string
 	oscInPort   int
 	seq         *live.Seq
@@ -160,7 +161,10 @@ type App struct {
 	page page
 	ps   pageState
 
-	outs []engineOutput
+	outs         []engineOutput
+	setlist      []string
+	live         int       // set list index currently live, -1 = none
+	discardUntil time.Time // a second go-live inside this window discards unsaved edits
 
 	recFile string
 	quit    bool
@@ -212,7 +216,7 @@ func Run(o Options) error {
 
 func newApp(cfg config.Config) *App {
 	a := &App{cfg: cfg, eng: engine.New(), th: themeByName(cfg.Theme),
-		marks: map[int]bool{}, audioFail: make(chan error, 1), laterMsgs: make(chan laterMsg, 8)}
+		marks: map[int]bool{}, audioFail: make(chan error, 1), live: -1, laterMsgs: make(chan laterMsg, 8)}
 	a.eng.SetBPM(cfg.BPM)
 	a.eng.SetJournal(journal.New())
 	a.ps.closed = map[string]bool{"Samples": true, "Drum synths": true}
@@ -665,6 +669,10 @@ func (a *App) altKey(k key) {
 		a.filterKey(map[bool]int{true: -4, false: -1}[k.r == '<'])
 	case k.r == '.' || k.r == '>':
 		a.filterKey(map[bool]int{true: 4, false: 1}[k.r == '>'])
+	case k.r == 'i':
+		a.mixStep(1)
+	case k.r == 'o':
+		a.fadeOld()
 	case k.r == 'l':
 		if a.page != pagePlay {
 			a.gotoPage(pagePlay)
@@ -687,6 +695,14 @@ func (a *App) altKey(k key) {
 		a.chooseTracks()
 	case k.r == 'v':
 		a.chooseView()
+	case k.r == 'x':
+		a.startPrompt("midi", "export MIDI, seconds (1-600): ", "30")
+	case k.r == 'w':
+		a.writeMoves()
+	case k.r == 'n':
+		a.liveStep(1)
+	case k.r == 'p':
+		a.liveStep(-1)
 	case k.r == 't':
 		a.th = nextTheme(a.th)
 		a.usePalette()
@@ -946,6 +962,13 @@ func (a *App) finishPrompt(kind, name string) {
 	switch kind {
 	case "save":
 		a.saveSet(name)
+	case "midi":
+		var n int
+		if _, err := fmt.Sscanf(name, "%d", &n); err != nil || n < 1 || n > 600 {
+			a.say("seconds must be a number from 1 to 600", true)
+			return
+		}
+		a.exportMIDI(n)
 	default:
 		a.loadSet(name)
 	}

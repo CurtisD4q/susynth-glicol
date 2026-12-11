@@ -59,12 +59,17 @@ const (
 type Seq struct {
 	Eng *engine.Engine
 
-	presetMu sync.Mutex
-	presets  map[string]string  // by plug-in: the preset the code last loaded (usePlugs)
-	sets     map[string]float64 // by plug-in and control: what the code last set
-	plugCode string             // the code usePlugs last read
-	sfzIDs   map[string]int     // by file: the id its SFZ instrument is loaded under
-	sfzSaid  bool               // it has said that SFZ samples are read as their notes first play
+	presetMu  sync.Mutex
+	presets   map[string]string  // by plug-in: the preset the code last loaded (usePlugs)
+	sets      map[string]float64 // by plug-in and control: what the code last set
+	plugCode  string             // the code usePlugs last read
+	sfzIDs    map[string]int     // by file: the id its SFZ instrument is loaded under
+	sfzSaid   bool               // it has said that SFZ samples are read as their notes first play
+	lastMoves string             // the move comments of the code last run
+	lastCode  string             // the code last run, as it was given
+	mixCode   string             // while a set is mixed in: its code, without the old set's
+	mixOld    string             // while a set is mixed in: the code of the one going out
+	mixFresh  bool               // MixIn's run is still to come: the old set's chains are renamed in it
 
 	stopped chan struct{} // closed when Start's loop has returned (see Wait)
 
@@ -497,6 +502,21 @@ func refusal(code string, err error) Note {
 }
 
 func (s *Seq) run(id int, code string) {
+	// while a set is mixed in, the one going out plays on beside it
+	s.mu.Lock()
+	var rename map[string]string // the old set's chains, as they play now
+	if s.mixOld != "" {
+		s.mixCode = code
+		if s.mixFresh { // the first run of the set mixed in: the old set is renamed now
+			s.mixFresh = false
+			rename = map[string]string{}
+			for _, n := range glicol.Heard(s.mixOld) {
+				rename[n] = glicol.OldPrefix + n
+			}
+		}
+		code = code + "\n\n" + glicol.MixOut(s.mixOld)
+	}
+	s.mu.Unlock()
 	samples, missing := s.samplesFor(code)
 	if missing != nil {
 		missing.RunID = id
@@ -522,13 +542,32 @@ func (s *Seq) run(id int, code string) {
 	}
 	s.running = true
 	s.mu.Unlock()
-	s.feed.setCode(code, samples)
+	s.feed.setCodeRenaming(code, samples, rename)
 	s.usePlugs(code)
 	if !was {
 		s.start()
 		if s.StartsIn() > 0 {
 			waits = OnBar
 		}
+	}
+	// the moves written into the code play from where it starts: when it
+	// first starts, or when they are new
+	s.mu.Lock()
+	moves := glicol.MovesText(code)
+	newMoves := !was || moves != s.lastMoves
+	s.lastMoves, s.lastCode = moves, code
+	s.mu.Unlock()
+	if moves != "" && newMoves {
+		at := s.Eng.Now() + startAhead
+		switch {
+		case !was && s.StartsIn() > 0:
+			at = s.Eng.Now() + s.StartsIn().Seconds()
+		case !was:
+			at = s.Eng.Now()
+		case waits == OnBar:
+			at = s.Eng.NextBar(startAhead)
+		}
+		s.playMoves(code, at)
 	}
 	last := 1
 	for _, r := range code {
@@ -577,6 +616,9 @@ func (s *Seq) Stop(hush bool) {
 	s.mu.Unlock()
 	s.feed.stop()
 	s.Eng.MuteNewTracks(false)
+	s.mu.Lock()
+	s.mixOld, s.mixCode = "", ""
+	s.mu.Unlock()
 	if hush {
 		s.Eng.Hush()
 	} else {
@@ -697,16 +739,16 @@ func (s *Seq) usePlugs(code string) {
 				s.note(Note{Kind: "log", Warn: true, Line: u.Line, Text: err.Error() + "; Glicol's own sound plays"})
 				continue
 			}
-			cp := m[u.Chain]
+			cp := m[trackName(u.Chain)]
 			cp.SFZ, cp.Instrument = z, ""
-			m[u.Chain] = cp
+			m[trackName(u.Chain)] = cp
 			continue
 		}
 		if host == nil {
 			s.note(Note{Kind: "log", Warn: true, Line: u.Line, Text: u.Name + ": plug-ins cannot run here (Settings › Plug-ins says why), so Glicol's own sound plays"})
 			continue
 		}
-		cp := m[u.Chain]
+		cp := m[trackName(u.Chain)]
 		if u.Effect {
 			if fx, ok := host.(plugin.FXHost); ok {
 				fx.WantFX(u.Name)
@@ -727,7 +769,7 @@ func (s *Seq) usePlugs(code string) {
 			s.presets[u.Name] = u.Preset
 		}
 		s.presetMu.Unlock()
-		m[u.Chain] = cp
+		m[trackName(u.Chain)] = cp
 	}
 	s.Eng.SetChainPlugs(m)
 }
@@ -803,3 +845,40 @@ func (s *Seq) loadSFZ(name string) (*synth.SFZ, error) {
 // sfzNextID numbers SFZ instruments across every Seq, as the player keeps
 // them by number.
 var sfzNextID atomic.Int64
+
+// MixIn plays code beside the set that is playing, rather than in its
+// place: the new set's chains start muted (bring them in with their mute
+// keys), and the old set's go on as old tracks until FadeOld and StopOld.
+// Glicol has one set of names, so the old set's chains are renamed
+// (glicol.MixOut) when the new one is taken in. With nothing playing, it is
+// Run.
+func (s *Seq) MixIn(code string) (int, error) {
+	s.mu.Lock()
+	running := s.running
+	old := s.lastCode
+	if s.mixCode != "" { // a set already mixed in is the one that goes out now
+		old = s.mixCode
+	}
+	s.mu.Unlock()
+	if !running || old == "" {
+		return s.Run(code, 0), nil
+	}
+	s.mu.Lock()
+	s.mixOld, s.mixFresh = old, true
+	s.mu.Unlock()
+	s.Eng.MuteNewTracks(true)
+	return s.Run(code, 0), nil
+}
+
+// StopOld ends the set left by MixIn: its chains leave the code, and the
+// set mixed in plays alone.
+func (s *Seq) StopOld() {
+	s.mu.Lock()
+	code := s.mixCode
+	s.mixOld, s.mixCode = "", ""
+	s.mu.Unlock()
+	s.Eng.MuteNewTracks(false)
+	if code != "" {
+		s.Run(code, 0)
+	}
+}

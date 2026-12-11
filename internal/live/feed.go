@@ -19,11 +19,12 @@ type feed struct {
 	mu sync.Mutex
 	vm *glicolvm.VM // nil until Glicol has started
 
-	on      bool     // playing
-	startAt int64    // the sample Glicol's clock starts on (0: the next block)
-	clear   bool     // forget the code and start the clock again, before the next block
-	code    *string  // new code for the next block
-	samples []sample // the samples it names
+	on      bool              // playing
+	startAt int64             // the sample Glicol's clock starts on (0: the next block)
+	clear   bool              // forget the code and start the clock again, before the next block
+	code    *string           // new code for the next block
+	rename  map[string]string // chains renamed by that code: their sound until it is in
+	samples []sample          // the samples it names
 	has     map[string]bool
 	order   []string
 	bpm     float64
@@ -144,9 +145,28 @@ func (f *feed) setWaitBar(wait bool) {
 // setCode leaves code for the next block, with the samples it names. The
 // order its chains are written in is the order of the tracks.
 func (f *feed) setCode(code string, samples []sample) {
+	f.setCodeRenaming(code, samples, nil)
+}
+
+// setCodeRenaming is setCode for code that renames chains that play now
+// (a set being mixed out): until it is taken in, from's sound is to's.
+func (f *feed) setCodeRenaming(code string, samples []sample, rename map[string]string) {
+	order := glicol.Heard(code)
+	for i, n := range order {
+		order[i] = trackName(n)
+	}
 	f.mu.Lock()
-	f.code, f.order, f.samples = &code, glicol.Heard(code), samples
+	f.code, f.order, f.samples, f.rename = &code, order, samples, rename
 	f.mu.Unlock()
+}
+
+// trackName is the track a chain is heard on: its name, or for a chain of a
+// set being mixed out (glicol.MixOut) the engine's name for an old track.
+func trackName(chain string) string {
+	if n, ok := strings.CutPrefix(chain, glicol.OldPrefix); ok {
+		return engine.OldPrefix + n
+	}
+	return chain
 }
 
 // start begins playing with the next block, from the top of Glicol's
@@ -235,10 +255,13 @@ func (f *feed) Chains(at int64, n int) ([]string, [][]float32) {
 		f.seen = nn
 	}
 	for _, nt := range f.vm.Notes() {
-		f.notes = append(f.notes, engine.ChainNote{Chain: nt.Chain, Frame: lead + nt.Frame, Note: nt.Note, Voice: nt.Voice, Length: nt.Length})
+		f.notes = append(f.notes, engine.ChainNote{Chain: trackName(nt.Chain), Frame: lead + nt.Frame, Note: nt.Note, Voice: nt.Voice, Length: nt.Length})
 	}
 	if f.record != nil && len(f.notes) > 0 {
 		f.record(at, f.notes)
+	}
+	for i, n := range names {
+		names[i] = trackName(n) // the VM's own slice, written again next block
 	}
 	// Glicol gives the chains by name; the tracks follow the code.
 	f.names, f.bufs = f.names[:0], f.bufs[:0]
@@ -323,7 +346,10 @@ func (f *feed) prepare() error {
 			if _, refused := err.(*glicolvm.Error); !refused {
 				return err
 			}
+		} else if f.rename != nil {
+			f.vm.RenameUntilTaken(f.rename)
 		}
+		f.rename = nil
 	}
 	for _, s := range f.sends {
 		err := f.vm.Send(s.chain, s.node, s.param, s.value)

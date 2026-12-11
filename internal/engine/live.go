@@ -61,6 +61,10 @@ func (e *Engine) SetBPMAt(b, t float64) {
 func (e *Engine) RenameTrack(from, to string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.renameTrack(from, to)
+}
+
+func (e *Engine) renameTrack(from, to string) {
 	t, ok := e.tracks[from]
 	if !ok || from == to {
 		return

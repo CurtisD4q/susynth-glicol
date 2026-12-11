@@ -1,19 +1,27 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	mint "github.com/CurtisD4q/min-kit"
 )
 
-// Sounds and Settings are screens with one pane. These draw them
+// Sounds, Settings and Perform are screens with one pane. These draw them
 // as Mint does and check that what susynth does follows the cursor.
 
+// typed presses one key in the Mint program and draws a frame.
+func typed(a *App, draw func() string, r string) {
+	a.grab(nil, &mint.Key{Name: r})
+	draw()
+}
+
 // shownApp is page p drawn once, with the cursor down rows below the top.
-func shownApp(t *testing.T, p page) (*App, func() string) {
+func shownApp(t *testing.T, p page, setlist ...string) (*App, func() string) {
 	t.Helper()
 	a := layoutApp(t, "default", pagePlay)
+	a.setlist, a.live = setlist, -1
 	a.gotoPage(p)
 	s := a.screen(p)
 	draw := func() string { return strings.Join(gridText(s.FrameText(32, 110), 32, 110), "\n") }
@@ -69,5 +77,35 @@ func TestSettingsHintFollowsTheCursor(t *testing.T) {
 			t.Fatalf("row %d (%s) shows another hint:\n%s", i, settingRows[i].label, got)
 		}
 		down(a, draw, 1)
+	}
+}
+
+func TestPerformKeysActOnTheSetUnderTheCursor(t *testing.T) {
+	// Now and Next come first, then the three sets.
+	a, draw := shownApp(t, pagePerform, "one", "two", "three")
+	for _, key := range []string{"d", "[", "]"} {
+		typed(a, draw, key)
+		if !slices.Equal(a.setlist, []string{"one", "two", "three"}) {
+			t.Fatalf("%s on Now changed the set list: %v", key, a.setlist)
+		}
+	}
+	down(a, draw, 4)
+	typed(a, draw, "d")
+	if !slices.Equal(a.setlist, []string{"one", "two"}) {
+		t.Fatalf("d on the third set left %v", a.setlist)
+	}
+
+	// A moved set keeps the cursor, so the key can be pressed again.
+	a, draw = shownApp(t, pagePerform, "one", "two", "three")
+	down(a, draw, 4)
+	typed(a, draw, "[")
+	typed(a, draw, "[")
+	if !slices.Equal(a.setlist, []string{"three", "one", "two"}) {
+		t.Fatalf("[ [ on the third set left %v", a.setlist)
+	}
+	typed(a, draw, "[") // already at the top
+	typed(a, draw, "]")
+	if !slices.Equal(a.setlist, []string{"one", "three", "two"}) {
+		t.Fatalf("[ ] at the top left %v", a.setlist)
 	}
 }

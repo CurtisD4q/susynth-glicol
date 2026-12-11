@@ -446,7 +446,7 @@ func TestMixerPage(t *testing.T) {
 // The keys that were Sonic Pi's song sections do nothing now: the page
 // stays where it was, and nothing is typed into the code.
 func TestOldSectionKeysDoNothing(t *testing.T) {
-	for _, r := range []rune{'j', 'J', '}', '{', 'g', 'h', 'n', 'p', 'i', 'o', 'x', 'w'} {
+	for _, r := range []rune{'j', 'J', '}', '{', 'g', 'h'} {
 		a := testApp()
 		text := a.ed.Text()
 		a.handleKey(key{kind: kRune, r: r, alt: true})

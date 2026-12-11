@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/live"
 )
 
 // Live controls: nudging a number in the code, a filter on the loop under
@@ -153,6 +156,68 @@ func hzLabel(hz float64) string {
 	return fmt.Sprintf("%.0f Hz", hz)
 }
 
+// mixIn plays set list entry i beside what is playing. Its loops start on the
+// next bar with every part muted; the loops that were playing become the old
+// set. With nothing playing it is the same as going live.
+func (a *App) mixIn(i int) {
+	if i < 0 || i >= len(a.setlist) {
+		return
+	}
+	if !a.seq.Running() {
+		a.goLive(i)
+		return
+	}
+	if !a.mayReplaceEditor() {
+		return
+	}
+	name := a.setlist[i]
+	a.loadSet(name)
+	if a.statusErr {
+		return
+	}
+	a.live = i
+	a.errs = nil
+	id, err := a.seq.MixIn(a.ed.Text())
+	if err != nil {
+		a.say(err.Error(), true)
+		return
+	}
+	a.runStarted(id)
+	a.say(fmt.Sprintf("MIXING IN %d/%d: %s, muted — Alt+u brings parts in, Alt+o fades the old set",
+		i+1, len(a.setlist), name), false)
+}
+
+// mixStep mixes in the next (+1) or previous (-1) set in the list.
+func (a *App) mixStep(d int) {
+	if len(a.setlist) == 0 {
+		a.say("the set list is empty — add sets on the Sets page with 'a'", true)
+		return
+	}
+	i := a.live + d
+	if a.live < 0 {
+		i = 0
+	}
+	if i < 0 || i >= len(a.setlist) {
+		a.say("that is the end of the set list", true)
+		return
+	}
+	a.mixIn(i)
+}
+
+// fadeOld fades the old set out over two bars; it stops when the fade ends.
+func (a *App) fadeOld() {
+	if !a.eng.HasOld() {
+		a.say("no old set is playing (Alt+i mixes in the next set)", false)
+		return
+	}
+	bpm := a.eng.BPM()
+	if bpm <= 0 {
+		bpm = 120
+	}
+	a.eng.FadeOld(2 * engine.BeatsPerCycle * 60 / bpm)
+	a.say("fading out the old set over 2 bars", false)
+}
+
 // lineEdit is one edit that moved lines, kept so lines from an older run
 // still point at the right code.
 type lineEdit struct{ prefix, suffix, oldN, newN int }
@@ -239,4 +304,28 @@ func litSpan(line []rune) (int, int) {
 		e--
 	}
 	return s, e
+}
+
+// writeMoves (Alt+w) adds the live moves made since the last Alt+w to the
+// end of the set, as comments that make them again when it runs.
+func (a *App) writeMoves() {
+	code, last := live.MovesCode(a.eng.Journal(), a.movesUpTo, a.eng.BPM())
+	if code == "" {
+		a.say("no live moves to write yet: move a fader, a filter, a mute, the master or a plug-in's control first (keys or a learnt knob)", false)
+		return
+	}
+	a.movesUpTo = last
+	a.ed.Checkpoint("")
+	a.ed.row = len(a.ed.lines) - 1
+	a.ed.End()
+	a.ed.Newline()
+	for _, r := range strings.TrimRight(code, "\n") {
+		if r == '\n' {
+			a.ed.Newline()
+			continue
+		}
+		a.ed.Insert(r)
+	}
+	a.edited()
+	a.say("live moves written at the end of the set — they play again from the bar the set runs on", false)
 }

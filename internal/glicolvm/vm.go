@@ -76,6 +76,11 @@ type VM struct {
 	out    [][]float32 // Chains' buffers, kept between calls
 	outFor []string
 
+	// renameBefore names chains differently until the code waiting is
+	// taken in (RenameUntilTaken), as of generation renameGen
+	renameBefore map[string]string
+	renameGen    uint32
+
 	// The notes of the last block (frame in it, chain, note, seq), what
 	// plays each seq, and the notes the last Chains call took.
 	blockNotes []blockNote
@@ -514,12 +519,21 @@ func (v *VM) Chains(n int) (names []string, bufs [][]float32, err error) {
 			}
 		}
 		take := min(n-at, v.block-v.pos)
+		if v.renameBefore != nil && v.gen != v.renameGen {
+			v.renameBefore = nil // the new code is in
+		}
 		for c, name := range v.names {
+			if to, ok := v.renameBefore[name]; ok {
+				name = to
+			}
 			copy(slot(name)[2*at:2*(at+take)], v.taps[c][2*v.pos:])
 		}
 		for _, b := range v.blockNotes {
 			if b.frame >= v.pos && b.frame < v.pos+take && b.chain < len(v.names) {
 				nt := Note{Chain: v.names[b.chain], Frame: at + b.frame - v.pos, Note: b.note}
+				if to, ok := v.renameBefore[nt.Chain]; ok {
+					nt.Chain = to
+				}
 				if b.seq < len(v.voices) {
 					nt.Voice, nt.Length = v.voices[b.seq].name, v.voices[b.seq].length
 				}
@@ -530,6 +544,13 @@ func (v *VM) Chains(n int) (names []string, bufs [][]float32, err error) {
 	}
 	slices.SortStableFunc(v.notesOut, func(a, b Note) int { return a.Frame - b.Frame })
 	return v.outFor, v.out[:len(v.outFor)], nil
+}
+
+// RenameUntilTaken has Chains give chain from's sound as to's, from now
+// until the code Update was last given is taken in: a set being mixed out,
+// whose chains are renamed in the new code, keeps its tracks to the sample.
+func (v *VM) RenameUntilTaken(m map[string]string) {
+	v.renameBefore, v.renameGen = m, v.gen
 }
 
 // Notes are the notes that start in the frames the last Chains call gave,

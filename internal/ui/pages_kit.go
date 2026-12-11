@@ -73,6 +73,52 @@ func (a *App) listScreen(s *mint.Screen, p page) {
 			Empty:    "no recordings yet — press ^R while playing",
 		})}}}
 		s.Panes = []*mint.Pane{a.detailsPane(s)}
+	case pagePerform:
+		s.TopInfo = a.pageInfo // on the page's band: the bottom band keeps the set
+		now := func() string {
+			if a.live >= 0 && a.live < len(a.setlist) {
+				return "▶ " + a.setlist[a.live]
+			}
+			return "—"
+		}
+		next := func() string {
+			if n := a.live + 1; n >= 0 && n < len(a.setlist) {
+				return a.setlist[n]
+			}
+			return "—"
+		}
+		s.Sections = []mint.Section{
+			{Rows: []mint.Row{
+				mint.Value(mint.ValueOpts{Label: "Now", Get: now}),
+				mint.Value(mint.ValueOpts{Label: "Next", Get: next}),
+			}},
+			{Name: "Set list", Rows: []mint.Row{mint.Table(mint.TableOpts{
+				ID:      "setlist",
+				Headers: []string{"#", "Set", "State"},
+				Columns: []mint.Column{{Right: true, Dim: true}},
+				Get: func() [][]string {
+					var rows [][]string
+					for i, n := range a.setlist {
+						rows = append(rows, []string{fmt.Sprint(i + 1), n, a.setState(i)})
+					}
+					return rows
+				},
+				Mark: func(i int, _ []string) mint.Mark {
+					if i >= len(a.setlist) {
+						return mint.Mark{}
+					}
+					if p, err := setPath(a.setlist[i]); err != nil || !exists(p) {
+						return mint.Mark{Glyph: "!", Kind: mint.BadgeError}
+					}
+					if i == a.live {
+						return mint.Mark{Glyph: "▶", Kind: mint.BadgeOK}
+					}
+					return mint.Mark{}
+				},
+				OnSelect: func(c *mint.Ctx, i int, _ []string) { a.onRow(c, i, key{kind: kEnter}) },
+				Empty:    "the set list is empty — press m, open Sets, select a set and press a to add it",
+			})}},
+		}
 	case pageSettings:
 		s.TopInfo = a.pageInfo // on the page's band: the bottom band keeps the set
 		var rows []mint.Row
@@ -190,7 +236,20 @@ func (a *App) detailsPane(s *mint.Screen) *mint.Pane {
 		})}
 }
 
-// syncSel makes a.ps.sel the row under Mint's cursor.
+// setState is the State column of the set list.
+func (a *App) setState(i int) string {
+	state := ""
+	if i == a.live {
+		state = "live"
+	}
+	if p, err := setPath(a.setlist[i]); err != nil || !exists(p) {
+		state = strings.TrimSpace(state + " file missing")
+	}
+	return state
+}
+
+// syncSel makes a.ps.sel the row under Mint's cursor. On Perform it is -1
+// when the cursor is on Now or Next, which are not sets.
 func (a *App) syncSel(s *mint.Screen) {
 	sel, ok := s.Selected()
 	if !ok {
@@ -198,6 +257,11 @@ func (a *App) syncSel(s *mint.Screen) {
 	}
 	switch a.page {
 	case pageSets, pageRecs:
+		if sel.Cells != nil {
+			a.ps.sel = sel.Index
+		}
+	case pagePerform:
+		a.ps.sel = -1
 		if sel.Cells != nil {
 			a.ps.sel = sel.Index
 		}

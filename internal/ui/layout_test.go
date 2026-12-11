@@ -40,6 +40,7 @@ func layoutApp(t *testing.T, theme string, p page) *App {
 	a := testApp()
 	a.th = themeByName(theme)
 	a.setName, a.dirty = "night-drive", true
+	a.setlist, a.live = []string{"night-drive", "opener", "gone-missing"}, 0
 	if p != pagePlay {
 		a.gotoPage(p)
 	}
