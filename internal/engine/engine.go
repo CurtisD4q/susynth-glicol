@@ -209,7 +209,6 @@ type Engine struct {
 	inBlock    []float32
 
 	// stems (stems.go)
-	plugLast map[int]string // by track: the plug-in it last asked for
 
 	only   string          // when set, only this track is heard
 	played []string        // tracks that have played a sound, in order

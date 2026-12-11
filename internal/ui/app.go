@@ -112,7 +112,6 @@ type App struct {
 	midiPorts  func() []string   // the devices it is listening to
 	midiCC     chan midi.Message // control changes waiting for the next frame
 	learning   string            // MIDI learn: the target waiting for a knob to move
-	movesUpTo  uint64            // the last live move Alt+w has written
 	midiInPath string
 	oscInPort  int
 	seq        *live.Seq

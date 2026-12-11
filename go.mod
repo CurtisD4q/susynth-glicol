@@ -7,8 +7,6 @@ require (
 	github.com/CurtisD4q/min-contracts v0.0.0-20261205003154-370539c5ad12
 	github.com/CurtisD4q/min-kit v0.0.0-20261208223241-de1e0e12fcab
 	github.com/CurtisD4q/min-media v0.0.0-20261204191802-ddb52ed0158b
-	github.com/CurtisD4q/min-sys v0.0.0-20261204185653-208e2b03d251
-	github.com/CurtisD4q/min-tools v0.0.0-20261204215913-df1dfa739941
 	github.com/ebitengine/oto/v3 v3.5.1
 	github.com/ebitengine/purego v0.11.0
 	github.com/jfreymuth/pulse v0.1.3

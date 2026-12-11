@@ -79,18 +79,6 @@ type pageState struct {
 	wide   bool
 	slim   bool // side by side, drawn close for a narrow screen
 
-	// the Plug-ins page: the table the cursor is in, the plug-in whose
-	// controls are open ("" for the lists), what is searched for, and the
-	// controls' rows as last made
-	table   string
-	plug    string
-	find    string
-	presets bool // the plug-in's presets are shown, not its controls
-	plugAt  int  // in the pane: the plug-in whose controls are open, to go back to
-	col     int  // a plug-in's controls: the column the cursor is in, in a grid or a row of two
-	gcol    int  // the first column shown of a grid too wide to show whole
-	spage   int  // which page of the Play strip is shown
-	pw, ph  int  // the size the controls were last drawn at
 }
 
 // stepPage moves from a page by step, wrapping around the ends.
@@ -549,9 +537,4 @@ func (a *App) pageInfo() string {
 		return "every key, and the Layout rows"
 	}
 	return ""
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }

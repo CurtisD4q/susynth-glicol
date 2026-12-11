@@ -60,8 +60,8 @@ no Rust.
 ## Built with pmin
 
 susynth-glicol is a program built with [pmin](https://github.com/CurtisD4q/pmin) (tier
-`example` in `pmin.json`), on min-base, min-contracts, min-kit, min-media, min-sys and
-min-tools, vendored like the rest.
+`example` in `pmin.json`), on min-base, min-contracts, min-kit and min-media, vendored like
+the rest.
 
 ## Licence
 

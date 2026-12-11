@@ -111,16 +111,6 @@ func (a *App) forget(target string) {
 	a.say("the knob for "+targetName(target)+" is forgotten", false)
 }
 
-// learnt is the control tied to a target, as a short mark ("cc21").
-func (a *App) learnt(target string) string {
-	for _, b := range a.cfg.MidiMap {
-		if b.Target == target {
-			return fmt.Sprintf("cc%d", b.Control)
-		}
-	}
-	return ""
-}
-
 func targetName(target string) string {
 	switch kind, rest, _ := strings.Cut(target, ":"); kind {
 	case "master":

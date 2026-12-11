@@ -44,14 +44,6 @@ func (a *App) withState(ps *pageState, fn func()) {
 	fn()
 }
 
-// cutRunes is s cut to at most n letters, never inside one.
-func cutRunes(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:max(0, n)])
-	}
-	return s
-}
-
 // copyPaint copies a drawing made on Mint's canvas into a frame, its
 // top left at x, y: a cell with its own ink keeps its colours, and one in
 // a role takes the theme's style for it. It is how a tool that draws on

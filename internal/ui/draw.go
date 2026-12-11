@@ -325,23 +325,6 @@ func trackWindow(top, sel, n, rows int) int {
 	return max(0, min(top, n-rows))
 }
 
-// trackMeter is a one-row level meter w cells wide: the peak, coloured
-// green, amber near the top and red at full scale.
-func trackMeter(a *App, f *frame, x, y, w int, m engine.Meter) {
-	lit := 0.0
-	if db := engine.DB(m.Peak, -99); db > mixBottomDB {
-		lit = (db - mixBottomDB) / (mixTopDB - mixBottomDB) * float64(w)
-	}
-	for i := 0; i < w; i++ {
-		db := mixBottomDB + (float64(i)+0.5)/float64(w)*(mixTopDB-mixBottomDB)
-		if float64(i) < lit {
-			f.put(x+i, y, '▮', a.meterStyle(db))
-		} else {
-			f.put(x+i, y, '▯', a.th.LevelOff)
-		}
-	}
-}
-
 // litStyle is how code whose sound has just started is drawn: bold, in
 // the theme's colour for it, with no background.
 func litStyle(th *Theme) style {
