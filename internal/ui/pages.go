@@ -1,0 +1,540 @@
+package ui
+
+import (
+	txt "github.com/CurtisD4q/min-base/text"
+	mint "github.com/CurtisD4q/min-kit"
+	"slices"
+
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/glicol"
+	"github.com/susynth/susynth-glicol/internal/paths"
+	"github.com/susynth/susynth-glicol/internal/synth"
+)
+
+type page int
+
+const (
+	pagePlay page = iota
+	pageSets
+	pageRecs
+	pageSounds
+	pageSettings
+	pageHelp
+	pageMixer
+	pageTracks
+	numPages // the pages there are
+)
+
+var pageNames = [numPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Mixer", "Tracks"}
+
+// pageStep reports +1 or -1 for a next/previous page key, otherwise 0.
+// Alt+f / Alt+b (and Alt+f / Alt+b) are the pair to use: f and b are
+// unshifted on Latin keyboards, and a terminal sends Alt+letter as ESC
+// plus that letter. Alt+] / Alt+[ and Alt+M are older aliases (Alt+m opens
+// the pages pop-up). Alt+[ never arrives; ESC [ starts a cursor sequence.
+func pageStep(r rune) int {
+	switch r {
+	case 'f', 'F', ']':
+		return 1
+	case 'b', 'B', '[', 'M':
+		return -1
+	default:
+		return 0
+	}
+}
+
+type setInfo struct {
+	name          string
+	mod           time.Time
+	lines, tracks int
+}
+
+type recInfo struct {
+	name, path string
+	mod        time.Time
+	size       int64
+	dur        time.Duration
+}
+
+type pageState struct {
+	sel, top int
+	sets     []setInfo
+	recs     []recInfo
+	armed    string          // item armed for deletion (press d twice)
+	closed   map[string]bool // Sounds groups that are folded up
+	preview  setPreview      // the set shown in the Details box
+
+	// the Mixer page: the strip under the cursor (the master's is one past
+	// the last loop's), whether the cursor is in the master's controls
+	// (sel is then which), and whether the strips stand side by side
+	strip  int
+	master bool
+	wide   bool
+	slim   bool // side by side, drawn close for a narrow screen
+
+}
+
+// stepPage moves from a page by step, wrapping around the ends.
+// from is the page the step counts from.
+func (a *App) stepPage(from page, step int) {
+	n := int(numPages)
+	i := (int(from) + step) % n
+	if i < 0 {
+		i += n
+	}
+	a.gotoPage(page(i))
+}
+
+func (a *App) refreshSets() {
+	a.ps.sets = nil
+	ents, _ := os.ReadDir(paths.SetsDir())
+	for _, e := range ents {
+		name, ok := strings.CutSuffix(e.Name(), ".glicol") // as ^S saves them
+		if !ok {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		si := setInfo{name: name, mod: info.ModTime()}
+		if b, err := os.ReadFile(filepath.Join(paths.SetsDir(), e.Name())); err == nil {
+			si.lines = strings.Count(string(b), "\n")
+			si.tracks = len(glicol.Heard(string(b)))
+		}
+		a.ps.sets = append(a.ps.sets, si)
+	}
+	sort.Slice(a.ps.sets, func(i, j int) bool { return a.ps.sets[i].mod.After(a.ps.sets[j].mod) })
+}
+
+func (a *App) refreshRecs() {
+	a.ps.recs = nil
+	ents, _ := os.ReadDir(paths.RecordingsDir())
+	for _, e := range ents {
+		if !strings.HasSuffix(e.Name(), ".wav") && !strings.HasSuffix(e.Name(), ".mid") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		r := recInfo{name: e.Name(), path: filepath.Join(paths.RecordingsDir(), e.Name()), mod: info.ModTime(), size: info.Size()}
+		if r.size > 44 && strings.HasSuffix(r.name, ".wav") {
+			r.dur = time.Duration(r.size-44) * time.Second / (engine.SampleRate * 4)
+		}
+		a.ps.recs = append(a.ps.recs, r)
+	}
+	sort.Slice(a.ps.recs, func(i, j int) bool { return a.ps.recs[i].mod.After(a.ps.recs[j].mod) })
+}
+
+// ---- sounds reference ------------------------------------------------------------
+
+type soundItem struct {
+	name, group, desc, example string
+	plug                       string // a plug-in: Enter plays a note on it
+	word                       string // what Enter auditions ("" = nothing to preview)
+	params                     synth.Params
+}
+
+// glicolNodes is the Sounds page: Glicol's nodes, each with an example
+// that plays as it is (the tests run every one).
+var glicolNodes = []struct{ group, name, desc, example string }{
+	{"Oscillators", "sin", "a sine wave; its number is the pitch in Hz, or a ~chain", "tone: sin 440 >> mul 0.2"},
+	{"Oscillators", "saw", "a sawtooth wave, bright and buzzy", "buzz: saw 110 >> lpf 800.0 1.0 >> mul 0.15"},
+	{"Oscillators", "squ", "a square wave, hollow", "hollow: squ 220 >> lpf 1200.0 1.0 >> mul 0.1"},
+	{"Oscillators", "tri", "a triangle wave, soft", "soft: tri 330 >> mul 0.2"},
+	{"Oscillators", "noise", "white noise; its number is the seed", "air: noise 42 >> hpf 6000.0 1.0 >> mul 0.05"},
+	{"Oscillators", "imp", "a click, this many times a second", "tick: imp 4 >> mul 0.5"},
+	{"Sequences", "seq", "one bar of steps: MIDI notes and _ rests; 60_62 splits a step in two", "melody: seq 60 _ 67 _ 70 _ 67 _ >> sawsynth 0.01 0.2 >> mul 0.2"},
+	{"Sequences", "choose", "picks one of its notes each time a seq plays ~a; a note twice is twice as likely", "random: seq ~a ~a _ ~a >> squsynth 0.01 0.1 >> mul 0.15\n~a: choose 60 63 67 70"},
+	{"Sequences", "speed", "plays a seq faster: 2.0 is two bars in one", "fast: speed 2.0 >> seq 60 _ 67 _ >> trisynth 0.01 0.1 >> mul 0.2"},
+	{"Synths", "sawsynth", "a saw note for each step of a seq; attack and decay in seconds", "pluck: seq 48 _ 55 _ >> sawsynth 0.01 0.3 >> lpf 900.0 1.0 >> mul 0.2"},
+	{"Synths", "squsynth", "a square note for each step of a seq", "beep: seq 72 _ 79 _ >> squsynth 0.005 0.15 >> mul 0.12"},
+	{"Synths", "trisynth", "a triangle note for each step of a seq", "flute: seq 67 _ 69 71 >> trisynth 0.05 0.4 >> mul 0.2"},
+	{"Drums", "bd", "a kick drum for each step of a seq; its number is the decay in seconds", "kick: seq 60 60 60 60 >> bd 0.3 >> mul 0.5"},
+	{"Drums", "sn", "a snare for each step of a seq", "snare: seq _ 60 _ 60 >> sn 0.15 >> mul 0.4"},
+	{"Drums", "hh", "a hi-hat for each step of a seq", "hat: seq 60 60 60 60 60 60 60 60 >> hh 0.03 >> mul 0.3"},
+	{"Effects", "lpf", "low-pass filter: cutoff in Hz (or a ~chain), then Q", "sweep: saw 110 >> lpf ~cut 2.0 >> mul 0.15\n~cut: sin 0.25 >> mul 600 >> add 900"},
+	{"Effects", "hpf", "high-pass filter: cutoff in Hz, then Q", "thin: noise 42 >> hpf 5000.0 1.0 >> mul 0.05"},
+	{"Effects", "plate", "plate reverb; its number is how much", "room: seq 60 _ 67 _ >> squsynth 0.01 0.1 >> mul 0.15 >> plate 0.3"},
+	{"Effects", "delayms", "delays a chain by milliseconds; mix it with the chain for an echo", "echo: mix ~dry ~wet >> mul 0.2\n~dry: seq 60 _ _ _ >> sawsynth 0.01 0.1\n~wet: ~dry >> delayms 375 >> mul 0.4"},
+	{"Effects", "envperc", "a percussive envelope, attack and decay, started by each click", "pulse: sin 220 >> mul ~env\n~env: imp 2 >> envperc 0.01 0.3"},
+	{"Mixing", "mul", "multiplies: a level, or a ~chain to change it", "tremolo: sin 440 >> mul ~lfo\n~lfo: sin 4 >> mul 0.1 >> add 0.15"},
+	{"Mixing", "add", "adds a number: with mul, it moves a ~chain into a range", "vibrato: sin ~f >> mul 0.2\n~f: sin 5 >> mul 6 >> add 440"},
+	{"Mixing", "pan", "stereo place, -1 left to 1 right; give it a ~chain (pan with a number fails in Glicol 0.13.5)", "wide: sin 330 >> mul 0.2 >> pan ~p\n~p: sin 0.3"},
+	{"Mixing", "sig", "a steady number, as a chain", "left: sin 330 >> mul 0.2 >> pan ~p\n~p: sig -0.7"},
+	{"Mixing", "mix", "adds ~chains together", "both: mix ~a ~b >> mul 0.1\n~a: sin 220\n~b: sin 330"},
+	{"Sequences", "sp", "plays a sample for each step of a seq: \\name (the Samples group lists them)", "beat: seq 60 _ 60 60 >> sp \\bd_haus >> mul 0.8"},
+}
+
+// sounds lists everything on the Sounds page, in group order.
+func (a *App) sounds() []soundItem {
+	var out []soundItem
+	for _, n := range glicolNodes {
+		out = append(out, soundItem{name: n.name, group: n.group, desc: n.desc, example: n.example})
+	}
+	for _, name := range synth.BuiltinSamples() {
+		out = append(out, soundItem{name: name, group: "Samples", desc: sampleDesc(name),
+			example: sampleChain(name) + ": seq 60 _ _ _ >> sp \\" + name + " >> mul 0.8"})
+	}
+	for _, b := range synth.Banks() {
+		desc := fmt.Sprintf("%s, %.1fs — \\%s is the first, \\%s_1 the second", txt.Count(len(b.Samples), "file"), b.Seconds(), b.Name, b.Name)
+		out = append(out, soundItem{name: b.Name, group: "Sample banks", desc: desc,
+			example: sampleChain(b.Name) + ": seq 60 _ _ _ >> sp \\" + b.Name + " >> mul 0.8"})
+	}
+	return out
+}
+
+// sampleDesc says how long a sample is.
+func sampleDesc(name string) string {
+	if secs, ok := synth.SampleSeconds(name); ok {
+		return fmt.Sprintf("Sonic Pi's sample, %.2fs", secs)
+	}
+	return "Sonic Pi's sample"
+}
+
+// sampleChain is a chain name for a sample's example: Glicol's names are
+// lower case letters, digits and _.
+func sampleChain(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9' && b.Len() > 0, r == '_' && b.Len() > 0:
+			b.WriteRune(r)
+		case b.Len() > 0:
+			b.WriteRune('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "sample"
+	}
+	return b.String()
+}
+
+// soundGroups orders the Sounds page's drop-downs.
+var soundGroups = []struct{ name, blurb string }{
+	{"Oscillators", "the sound itself: a wave at a pitch in Hz"},
+	{"Sequences", "notes in time: a seq plays one bar of steps"},
+	{"Synths", "after a seq: a note for each step"},
+	{"Drums", "after a seq: a drum for each step"},
+	{"Effects", "after a sound: filters, reverb, echo, envelopes"},
+	{"Mixing", "levels, stereo, and chains that move other chains"},
+	{"Samples", "Sonic Pi's samples, played with sp \\name after a seq"},
+	{"Sample banks", "your WAV folders in the samples folder: \\bank, or \\bank_2 for its third file"},
+}
+
+func groupOf(it soundItem) string { return it.group }
+
+func blurbOf(g string) string {
+	for _, x := range soundGroups {
+		if x.name == g {
+			return x.blurb
+		}
+	}
+	return ""
+}
+
+// soundRow is one line of the Sounds page: a group header or a sound.
+type soundRow struct {
+	header bool
+	group  string
+	count  int
+	item   soundItem
+}
+
+// soundRows is what is on screen: every group's header, then its sounds
+// unless the group is folded up.
+func (a *App) soundRows() []soundRow {
+	list := a.sounds()
+	var out []soundRow
+	for _, g := range soundGroups {
+		var items []soundItem
+		for _, it := range list {
+			if groupOf(it) == g.name {
+				items = append(items, it)
+			}
+		}
+		out = append(out, soundRow{header: true, group: g.name, count: len(items)})
+		if a.ps.closed[g.name] {
+			continue
+		}
+		for _, it := range items {
+			out = append(out, soundRow{group: g.name, item: it})
+		}
+	}
+	return out
+}
+
+func (a *App) toggleGroup(g string, open bool) {
+	if a.ps.closed == nil {
+		a.ps.closed = map[string]bool{}
+	}
+	a.ps.closed[g] = !open
+}
+
+// ---- keys ---------------------------------------------------------------------
+
+func moveSel(sel, n int, k key) int {
+	switch k.kind {
+	case kUp:
+		sel--
+	case kDown:
+		sel++
+	case kPgUp:
+		sel -= 10
+	case kPgDn:
+		sel += 10
+	case kHome:
+		sel = 0
+	case kEnd:
+		sel = n - 1
+	}
+	if sel >= n {
+		sel = n - 1
+	}
+	if sel < 0 {
+		sel = 0
+	}
+	return sel
+}
+
+// insertExample adds a sound's example to the end of the set and goes to
+// the Play page to run it.
+func (a *App) insertExample(it soundItem) {
+	a.ed.row = len(a.ed.lines) - 1
+	a.ed.End()
+	a.ed.Newline()
+	a.ed.Newline()
+	for _, r := range it.example {
+		if r == '\n' {
+			a.ed.Newline()
+			continue
+		}
+		a.ed.Insert(r)
+	}
+	a.edited()
+	a.say("inserted at the end of the set — Alt+Enter plays it", false)
+	a.gotoPage(pagePlay)
+}
+
+// sure asks before deleting name: a Mint pop-up, or, with no screen to
+// show one on (the tests), a second press of the same key.
+func (a *App) sure(armed, name, question, again string) bool {
+	if a.inMint {
+		return mint.Confirm(question, "It cannot be brought back.")
+	}
+	if armed != name {
+		a.ps.armed = name
+		a.say(again, true)
+		return false
+	}
+	return true
+}
+
+func (a *App) pageKey(k key) {
+	armed := a.ps.armed
+	a.ps.armed = ""
+	if k.kind == kEsc {
+		a.gotoPage(pagePlay)
+		return
+	}
+	isRune := func(r rune) bool { return k.kind == kRune && !k.alt && k.r == r }
+	switch a.page {
+	case pageSets:
+		a.ps.sel = moveSel(a.ps.sel, len(a.ps.sets), k)
+		switch {
+		case k.kind == kEnter && a.ps.sel < len(a.ps.sets):
+			a.loadSet(a.ps.sets[a.ps.sel].name)
+			if !a.statusErr {
+				a.gotoPage(pagePlay)
+			}
+		case isRune('n'):
+			a.ed.SetText(starter)
+			a.lineSnap = a.ed.Lines()
+			a.setName, a.dirty = "", false
+			a.errs, a.marks = nil, map[int]bool{}
+			a.say("new set — starter text loaded", false)
+			a.gotoPage(pagePlay)
+		case isRune('d') && a.ps.sel < len(a.ps.sets):
+			name := a.ps.sets[a.ps.sel].name
+			if !a.sure(armed, name, "Delete set "+name+"?", "press d again to delete set \""+name+"\"") {
+				return
+			}
+			if p, err := setPath(name); err == nil && os.Remove(p) == nil {
+				a.say("deleted set "+name, false)
+				if a.setName == name {
+					a.dirty = true
+				}
+			} else {
+				a.say("could not delete "+name, true)
+			}
+			a.refreshSets()
+			a.ps.sel = moveSel(a.ps.sel, len(a.ps.sets), key{})
+		}
+	case pageRecs:
+		a.ps.sel = moveSel(a.ps.sel, len(a.ps.recs), k)
+		switch {
+		case k.kind == kEnter && a.ps.sel < len(a.ps.recs):
+			a.say(a.ps.recs[a.ps.sel].path, false)
+		case isRune('d') && a.ps.sel < len(a.ps.recs):
+			r := a.ps.recs[a.ps.sel]
+			if !a.sure(armed, r.name, "Delete "+r.name+"?", "press d again to delete "+r.name) {
+				return
+			}
+			if os.Remove(r.path) == nil {
+				a.say("deleted "+r.name, false)
+			} else {
+				a.say("could not delete "+r.name, true)
+			}
+			a.refreshRecs()
+			a.ps.sel = moveSel(a.ps.sel, len(a.ps.recs), key{})
+		}
+	case pageSounds:
+		a.soundsKey(k)
+	case pageSettings:
+		shown := shownSettings()
+		at := slices.Index(shown, a.ps.sel)
+		a.ps.sel = shown[moveSel(max(at, 0), len(shown), k)]
+		switch k.kind {
+		case kLeft:
+			a.changeSetting(a.ps.sel, -1, false)
+		case kRight:
+			a.changeSetting(a.ps.sel, 1, false)
+		case kEnter:
+			a.changeSetting(a.ps.sel, 1, true)
+		}
+	case pageMixer:
+		a.mixerKey(k)
+	case pageTracks:
+		a.tracksKeyOn(k, true)
+	case pageHelp:
+		a.ps.top = moveSel(a.ps.top, len(helpLines), k)
+	}
+}
+
+// ---- drawing ----------------------------------------------------------------------
+
+func pad(s string, n int) string {
+	s = txt.Clip(s, n)
+	return s + strings.Repeat(" ", n-len([]rune(s)))
+}
+
+type helpLine struct {
+	head bool
+	key  string
+	text string
+}
+
+var helpLines = []helpLine{
+	{head: true, text: "PAGES"},
+	{key: "m", text: "the pages pop-up, in the middle of the screen: ↑↓ choose, Enter open, m or Esc close"},
+	{text: "In the editor on Play, m types the letter: press Alt+m there."},
+	{key: "Alt+f  /  Alt+b", text: "next / previous page"},
+	{key: "Esc", text: "from any page, back to Play"},
+	{text: "Shortcuts are Alt+key: hold Alt and press the key (on a Mac, set Option to act as Meta)."},
+	{head: true, text: "KEYS ON EACH PAGE"},
+	{key: "Sets", text: "↑↓ select · Enter load · n new · d delete (asks first)"},
+	{key: "Recordings", text: "↑↓ select · Enter show the path · d delete (asks first)"},
+	{key: "Sounds", text: "↑↓ select · ←→ fold a group · Enter or i insert the example at the end of the set"},
+	{key: "Settings", text: "↑↓ select · ←→ change · Enter edit or reload where it says so"},
+	{key: "Help", text: "↑↓ PgUp PgDn scroll · Tab the Layout rows: Enter shows a tool beside the code, or opens a page in a window of its own"},
+	{key: "Mixer", text: "←→ strip · ↑↓ its fader · u mute · s solo · , . filter · 0 back to 100% · Tab the master's controls"},
+	{key: "Tracks", text: "↑↓ choose a track · ←→ its level · u mute · s solo · , . filter · 0 back to 100% · k silence · Enter: its chain on Play"},
+	{key: "every page but Play", text: "m the pages · ^Q quit"},
+	{key: "Tracks pane (Alt+c)", text: "↑↓ choose a track · ←→ its level · u mute · s solo · , . filter · k silence · Enter go to its chain · Esc back to the editor"},
+	{key: "a window (Alt+v 1-3)", text: "that page's keys, as above · q closes it"},
+	{key: "MIDI learn", text: "on a Mixer strip: l, then move a knob on your controller · L forgets it"},
+	{key: "a pop-up", text: "↑↓ move in a list, type to filter it · ←→ choose between answers · y n yes or no · Enter confirm · Esc cancel"},
+	{text: ""},
+	{head: true, text: "PLAYING"},
+	{key: "Alt+Enter  or  ^E", text: "run the code: Glicol takes it all, and changes only the chains that differ"},
+	{text: "A change is heard from the next bar, so a new seq starts in step (Settings › Changes heard: at once)."},
+	{key: "^G", text: "stop; the next run starts from the top of the bar"},
+	{key: "^P", text: "stop, or run the code again"},
+	{key: "^R", text: "start / stop recording a WAV"},
+	{key: "^S  ^O", text: "save / load a set by name (sets are .glicol files)"},
+	{key: "Alt+u  n", text: "mute / unmute track n — a digit alone does nothing"},
+	{key: "Alt+k  n", text: "silence track n; take its chain out of the code to end it"},
+	{key: "Alt+s  n", text: "solo track n (0 clears)"},
+	{key: "Alt+l", text: "the session log (errors, and what Glicol refused) in the right pane; Alt+↑↓ scrolls"},
+	{key: "Alt+- / =", text: "level of the chain the cursor is in"},
+	{key: "Alt+, / .", text: "close / open a filter on the chain the cursor is in (Alt+< / > in big steps)"},
+	{key: "Ctrl+↑↓", text: "nudge the number under the cursor; while playing it is heard on the next bar"},
+	{text: "Shift+Ctrl+↑↓ moves it 10×. Alt+↑ / Alt+↓ do the same where Ctrl+↑↓ is taken (macOS)."},
+	{key: "Alt+r  0-4", text: "the right-hand pane: 1 Tracks · 2 Mixer · 3 log · 4 Sounds · 0 none, the code alone · + - next / previous"},
+	{key: "Alt+c", text: "the right-hand pane takes the keys (Tracks: ↑↓ choose a track, then u s ←→ , . k); Esc gives them back"},
+	{key: "Alt+v  1-3", text: "a new window, for another monitor: 1 Tracks · 2 the Mixer · 3 the log"},
+	{key: "Alt+m", text: "the pages pop-up; the Mixer page is the master mixer (volume, drive, filters, mono, limiter)"},
+	{key: "Alt+t / a", text: "next theme / next audio output"},
+	{key: "^Q", text: "quit (asks first if there are unsaved changes)"},
+	{text: ""},
+	{head: true, text: "EDITING"},
+	{key: "Shift + arrows", text: "select text (also Shift+Home/End/PgUp/PgDn); ^A selects everything"},
+	{key: "^C  ^X  ^V", text: "copy / cut / paste; with nothing selected, copy or cut the whole line"},
+	{key: "terminal paste", text: "Ctrl+Shift+V (Linux) or Cmd+V (macOS) pastes from other apps"},
+	{key: "Backspace  Delete", text: "delete the selection (or one character)"},
+	{key: "^Z  ^Y", text: "undo / redo"},
+	{key: "^K", text: "delete the current line"},
+	{text: "Copies also go to the system clipboard in terminals that support it (OSC 52)."},
+	{text: ""},
+	{head: true, text: "THE LANGUAGE  (Glicol 0.13.5)"},
+	{key: "bass: saw 55 >> mul 0.2", text: "a chain: a name, a colon, then nodes joined by >>; each chain with a plain name is a track"},
+	{key: "  >> lpf 400.0 1.0", text: "a chain can go on over several lines: start the next with >>"},
+	{key: "~lfo: sin 0.5", text: "a name with ~ is not heard by itself: other chains use it (mul ~lfo)"},
+	{key: "seq 60 _ 67 _", text: "one bar of steps: MIDI notes (60 is middle C), _ a rest; 60_62 splits a step"},
+	{key: "  >> sawsynth 0.01 0.2", text: "after a seq, a note for each step (squsynth, trisynth); bd sn hh are drums"},
+	{key: "seq ~a ~a _ ~a", text: "~a with one letter is a note another chain picks: ~a: choose 60 63 67"},
+	{key: "speed 2.0 >> seq …", text: "a seq twice as fast"},
+	{key: "sin 440  saw  squ  tri", text: "oscillators: the number is the pitch in Hz, or a ~chain"},
+	{key: "noise 42  imp 4", text: "noise (with a seed) and clicks a second"},
+	{key: "lpf 800.0 1.0  hpf", text: "filters: cutoff in Hz (or a ~chain), then Q"},
+	{key: "plate 0.3", text: "reverb; delayms 375 delays a chain, for echoes mixed in with mix ~a ~b"},
+	{key: "seq 60 _ 60 >> sp \\bd_haus", text: "a sample for each step: Sonic Pi's samples, or \\bank (\\bank_2 its third file) from your samples folder"},
+	{key: "mul  add  sig  pan ~p", text: "levels and ranges; pan needs a ~chain (pan with a number fails in Glicol 0.13.5)"},
+	{key: "// bpm 140", text: "the tempo, in a comment of its own (Glicol has no word for it); 120 if none"},
+	{key: "// anything", text: "a comment"},
+	{text: "Every node is on the Sounds page, with an example: Enter puts it at the end of the set."},
+	{text: "The tempo, the output and when changes are heard are on the Settings page."},
+	{text: ""},
+	{head: true, text: "PLAYING WITH OTHERS  (Link: Ableton Live, Bitwig, Sonic Pi, phone apps)"},
+	{text: "Turn on Link in Settings. Everyone on your network who has Link on shares one tempo,"},
+	{text: "and bars that start together: your first run waits for the session's next bar line."},
+	{text: "The bottom band shows Link and how many others are there."},
+	{text: ""},
+	{head: true, text: "HOW IT RUNS"},
+	{text: "Your code runs in Glicol's own engine (Rust, compiled to WebAssembly) inside a sandbox"},
+	{text: "with no network or file access: it can make sound and nothing else. Each chain's sound"},
+	{text: "goes to its track, and on through the Mixer's master and its limiter."},
+	{text: ""},
+	{head: true, text: "WHEN SOMETHING GOES WRONG"},
+	{text: "Code Glicol cannot play changes nothing: what was playing carries on, and a line in red"},
+	{text: "under the code says what is wrong, in plain words, and where. Every change is tried first"},
+	{text: "on a second Glicol, so code that would make Glicol itself fail is refused the same way."},
+	{text: "A chain you delete is marked \"not in code\" until the next run. Errors stay in the log."},
+}
+
+// pageInfo is the few words set into a page's box beside its title.
+func (a *App) pageInfo() string {
+	switch a.page {
+	case pageSets:
+		return fmt.Sprintf("%d saved · %s", len(a.ps.sets), paths.SetsDir())
+	case pageRecs:
+		return fmt.Sprintf("%d recorded · %s", len(a.ps.recs), paths.RecordingsDir())
+	case pageSounds:
+		return "Glicol's nodes · Enter or i inserts the example · ←→ fold a group"
+	case pageSettings:
+		return "saved automatically"
+	case pageMixer:
+		return "mixing desk"
+	case pageHelp:
+		return "every key, and the Layout rows"
+	}
+	return ""
+}

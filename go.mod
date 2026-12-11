@@ -1,0 +1,20 @@
+module github.com/susynth/susynth-glicol
+
+go 1.25.0
+
+require (
+	github.com/CurtisD4q/min-base v0.0.0-20261204184524-f123127ca96a
+	github.com/CurtisD4q/min-contracts v0.0.0-20261205003154-370539c5ad12
+	github.com/CurtisD4q/min-kit v0.0.0-20261208223241-de1e0e12fcab
+	github.com/CurtisD4q/min-media v0.0.0-20261204191802-ddb52ed0158b
+	github.com/ebitengine/oto/v3 v3.5.1
+	github.com/ebitengine/purego v0.11.0
+	github.com/jfreymuth/pulse v0.1.3
+	github.com/tetratelabs/wazero v1.11.0
+	golang.org/x/sys v0.47.0
+)
+
+require (
+	github.com/hajimehoshi/go-mp3 v0.3.4 // indirect
+	github.com/jfreymuth/oggvorbis v1.0.6 // indirect
+)

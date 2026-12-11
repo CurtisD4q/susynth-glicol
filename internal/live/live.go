@@ -1,0 +1,547 @@
+// Package live is the middleman between Glicol and the audio engine. Glicol
+// makes the sound itself; this package hands it the code, keeps it in step
+// with the engine's transport and tempo, gives its chains to the mixer as
+// tracks, and collects errors for the screen.
+package live
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/glicol"
+	"github.com/susynth/susynth-glicol/internal/glicolvm"
+)
+
+// DefaultBPM is Glicol's own tempo: what a set plays at when it does not
+// ask for one in a "// bpm 140" comment.
+const DefaultBPM = 120
+
+// Note is something for the screen: an error, a line of the log, or "ran".
+type Note struct {
+	Kind   string // "err", "log", "ran", "info", "cue"
+	Line   int
+	Thread string
+	Text   string
+	Warn   bool // log: something could not be played, as against plain news
+	First  int  // ran: first and last line of the code
+	Last   int
+	RunID  int
+	When   string // ran: "bar" when the change waits for one
+}
+
+// Changes say when a run reaches music that is already playing.
+const (
+	OnBar = "bar" // Glicol's own way: at the next bar line, so a new seq is in step with the others
+	OnNow = "now" // with the next block, a few milliseconds on
+
+	// OnBeat and OnPass were susynth's; Glicol has no such moments, and
+	// they mean OnNow.
+	OnBeat = "beat"
+	OnPass = "pass"
+)
+
+// Seq gives code to Glicol and its sound to the engine.
+type Seq struct {
+	Eng *engine.Engine
+
+	stopped chan struct{} // closed when Start's loop has returned (see Wait)
+
+	// trial is a second Glicol that takes every change first, and plays a
+	// moment of it: code that is wrong, or that makes Glicol itself fail,
+	// never reaches the one that is heard.
+	trialMu  sync.Mutex
+	trial    *glicolvm.VM
+	trialHas map[string]bool // the samples the trial Glicol has
+
+	feed *feed
+
+	mu       sync.Mutex
+	ready    chan struct{} // closed when Glicol has started, or failed to
+	bootErr  error
+	cacheDir string
+	notes    []Note
+	running  bool
+	runID    int
+	pending  *pendingRun
+	changeOn string
+
+	link      Session       // the Link session followed, if any (link.go)
+	quantum   float64       // a bar's length in beats
+	linkOff   float64       // the session's beat less the engine's: whole bars
+	linkShift time.Duration // this program against the session (SetLinkOffset)
+	startAt   float64       // when the first run starts, while it waits for the session's bar
+}
+
+type pendingRun struct {
+	id   int
+	code string
+}
+
+// New starts Glicol for an engine: it is compiled in the background (a
+// second the first time, then kept in cacheDir), and Ready says when it can
+// play. Call Start to keep it in step in real time.
+func New(eng *engine.Engine, cacheDir string) *Seq {
+	s := &Seq{Eng: eng, changeOn: OnBar, ready: make(chan struct{}), cacheDir: cacheDir, feed: &feed{bpm: DefaultBPM, waitBar: true}}
+	eng.SetBPM(DefaultBPM)
+	eng.SetChains(s.feed)
+	go s.boot()
+	return s
+}
+
+func (s *Seq) newVM() (*glicolvm.VM, error) {
+	return glicolvm.New(context.Background(), glicolvm.Options{SampleRate: engine.SampleRate, BPM: DefaultBPM, Seed: 42, CacheDir: s.cacheDir})
+}
+
+func (s *Seq) boot() {
+	defer close(s.ready)
+	main, err := s.newVM()
+	if err == nil {
+		err = main.WaitForBar(true)
+	}
+	var trial *glicolvm.VM
+	if err == nil {
+		trial, err = s.newVM()
+	}
+	if err != nil {
+		s.mu.Lock()
+		s.bootErr = fmt.Errorf("Glicol did not start: %w", err)
+		s.mu.Unlock()
+		return
+	}
+	s.trialMu.Lock()
+	s.trial = trial
+	s.trialMu.Unlock()
+	s.feed.setVM(main)
+}
+
+// Ready is closed when Glicol has started, or has failed to (see Err).
+func (s *Seq) Ready() <-chan struct{} { return s.ready }
+
+// IsReady reports whether Glicol can play.
+func (s *Seq) IsReady() bool {
+	select {
+	case <-s.ready:
+		return s.Err() == nil
+	default:
+		return false
+	}
+}
+
+// Err is why Glicol did not start, if it did not.
+func (s *Seq) Err() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bootErr
+}
+
+// Status says in a few words how far starting Glicol has got.
+func (s *Seq) Status() string {
+	select {
+	case <-s.ready:
+		if err := s.Err(); err != nil {
+			return err.Error()
+		}
+		return "Glicol is ready"
+	default:
+		return "starting Glicol"
+	}
+}
+
+// Close ends Glicol. Nothing may use the sequencer afterwards.
+func (s *Seq) Close() {
+	<-s.ready
+	s.Eng.SetChains(nil)
+	s.feed.close()
+	s.trialMu.Lock()
+	if s.trial != nil {
+		s.trial.Close()
+		s.trial = nil
+	}
+	s.trialMu.Unlock()
+}
+
+// Timing is how well Glicol kept up with the audio.
+type Timing struct {
+	Blocks   int           // blocks of sound Glicol made
+	BlockMax time.Duration // the longest one took
+	TakeMax  time.Duration // the longest taking new code in took, on the thread that renders
+	Crashes  int           // times Glicol itself failed while playing
+}
+
+// TakeTiming returns the timing since the last call, and starts again.
+func (s *Seq) TakeTiming() Timing { return s.feed.takeTiming() }
+
+// Start keeps Glicol in step with the engine until ctx ends.
+func (s *Seq) Start(ctx context.Context) {
+	done := make(chan struct{})
+	s.mu.Lock()
+	s.stopped = done
+	s.mu.Unlock()
+	go func() {
+		defer close(done)
+		t := time.NewTicker(10 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			s.flushPending()
+			s.tick()
+		}
+	}()
+}
+
+// Wait returns once the loop Start began has stopped (its context is
+// done). Without a Start it returns at once.
+func (s *Seq) Wait() {
+	s.mu.Lock()
+	done := s.stopped
+	s.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func (s *Seq) note(n Note) {
+	s.mu.Lock()
+	s.notes = append(s.notes, n)
+	if len(s.notes) > 200 {
+		s.notes = s.notes[len(s.notes)-200:]
+	}
+	s.mu.Unlock()
+}
+
+// Say adds a message for the person from outside the code that is running.
+// It is safe from any goroutine.
+func (s *Seq) Say(text string, warn bool) {
+	s.note(Note{Kind: "log", Warn: warn, Text: text})
+}
+
+// Notes returns and clears what happened since the last call.
+func (s *Seq) Notes() []Note {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.notes
+	s.notes = nil
+	return n
+}
+
+// Running reports whether code is playing.
+func (s *Seq) Running() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
+// Waiting reports whether a run is queued until Glicol is ready.
+func (s *Seq) Waiting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pending != nil
+}
+
+// tick follows the engine: its tempo goes to Glicol, and what the feed
+// has to say (a change taken in, a failure) goes to the screen.
+func (s *Seq) tick() {
+	s.follow()
+	s.feed.setBPM(s.Eng.BPM())
+	if err := s.feed.takeErr(); err != nil {
+		s.crashed(err)
+	}
+	if n := s.feed.takeSilenced(); n > 0 {
+		s.note(Note{Kind: "log", Warn: true, Text: fmt.Sprintf("Glicol gave %d samples that were not numbers (a note far out of range does it); they were played as silence", n)})
+	}
+}
+
+// crashed is Glicol itself failing while it played: the sound stops, and a
+// new Glicol is started so the next run can play.
+func (s *Seq) crashed(err error) {
+	s.note(Note{Kind: "err", Text: "Glicol itself failed and stopped (" + firstLine(err.Error()) + "). Run the code again to start it afresh."})
+	s.Stop(false)
+	if vm, verr := s.newVM(); verr == nil {
+		vm.WaitForBar(s.ChangeOn() == OnBar)
+		s.feed.setVM(vm)
+	} else {
+		s.mu.Lock()
+		s.bootErr = fmt.Errorf("Glicol did not start again: %w", verr)
+		s.mu.Unlock()
+	}
+}
+
+func firstLine(s string) string {
+	for i, r := range s {
+		if r == '\n' {
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// SetChangeOn says when a run reaches music that is already playing: OnBar
+// (Glicol's way) or OnNow. The first run always starts at once.
+func (s *Seq) SetChangeOn(when string) {
+	if when != OnBar {
+		when = OnNow
+	}
+	s.mu.Lock()
+	s.changeOn = when
+	s.mu.Unlock()
+	s.feed.setWaitBar(when == OnBar)
+}
+
+// ChangeOn reports when changes are heard.
+func (s *Seq) ChangeOn() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changeOn
+}
+
+// Run gives Glicol the code. Code Glicol refuses is reported as an "err"
+// note and what was playing carries on. If Glicol is still starting, the
+// run waits for it. The id it returns comes back on the "ran" note. cursor
+// is not used: Glicol always takes the whole code, and changes only the
+// chains that differ.
+func (s *Seq) Run(code string, cursor int) int {
+	s.mu.Lock()
+	s.runID++
+	id := s.runID
+	s.mu.Unlock()
+	if !s.IsReady() {
+		if err := s.Err(); err != nil {
+			s.note(Note{Kind: "err", Text: err.Error()})
+			return id
+		}
+		s.mu.Lock()
+		s.pending = &pendingRun{id, code}
+		s.mu.Unlock()
+		return id
+	}
+	s.run(id, code)
+	return id
+}
+
+func (s *Seq) flushPending() {
+	if !s.IsReady() {
+		return
+	}
+	s.mu.Lock()
+	p := s.pending
+	s.pending = nil
+	s.mu.Unlock()
+	if p != nil {
+		s.run(p.id, p.code)
+	}
+}
+
+// ExternalCue does nothing: a cue from outside (an OSC or MIDI message) has
+// nothing in Glicol's language to wait for it. MIDI still works for learnt
+// knobs.
+func (s *Seq) ExternalCue(path string, args []string) error { return nil }
+
+// panNumber is the one way known to make Glicol 0.13.5 fail outright.
+var panNumber = regexp.MustCompile(`\bpan\s+[-+]?[0-9.]`)
+
+// try gives the code, and the samples it names, to the trial Glicol and
+// plays a moment of it. The error is a *glicolvm.Error when Glicol refused
+// the code.
+func (s *Seq) try(code string, samples []sample, play bool) error {
+	s.trialMu.Lock()
+	defer s.trialMu.Unlock()
+	if s.trial == nil {
+		return errors.New("Glicol is not running")
+	}
+	if s.trialHas == nil {
+		s.trialHas = map[string]bool{}
+	}
+	for _, sm := range samples {
+		if !s.trialHas[sm.name] {
+			if err := s.trial.AddSample(sm.name, sm.left, sm.right, sm.rate); err != nil {
+				return &glicolvm.Error{Text: err.Error()}
+			}
+			s.trialHas[sm.name] = true
+		}
+	}
+	err := s.trial.Update(code)
+	var refused *glicolvm.Error
+	if errors.As(err, &refused) {
+		return err
+	}
+	if err == nil && play {
+		var moment [2 * 256]float32
+		err = s.trial.Read(moment[:])
+	}
+	if err == nil {
+		return nil
+	}
+	// Glicol itself failed. That trial is finished: start another.
+	s.trial.Close()
+	s.trial, _ = s.newVM()
+	s.trialHas = nil
+	why := "Glicol cannot play this: it fails on it (" + firstLine(err.Error()) + ")"
+	if panNumber.MatchString(code) {
+		why = "Glicol 0.13.5 fails on pan with a number. Give it a chain instead: pan ~p, with ~p: sig 0.5 on a line of its own"
+	}
+	return &glicolvm.Error{Text: why}
+}
+
+// refusal is the note for code Glicol refused, in plain words.
+func refusal(code string, err error) Note {
+	n := Note{Kind: "err", Text: err.Error()}
+	var refused *glicolvm.Error
+	if errors.As(err, &refused) {
+		n.Line, n.Text = refused.Line, refused.Text
+		if lines := strings.Split(code, "\n"); refused.Line >= 1 && refused.Line <= len(lines) {
+			n.Text = glicol.Explain(refused.Text, lines[refused.Line-1], refused.Col)
+		}
+	}
+	return n
+}
+
+func (s *Seq) run(id int, code string) {
+	samples, missing := s.samplesFor(code)
+	if missing != nil {
+		missing.RunID = id
+		s.note(*missing)
+		return
+	}
+	if err := s.try(code, samples, true); err != nil {
+		n := refusal(code, err)
+		n.RunID = id
+		s.note(n)
+		return
+	}
+	if bpm, ok := glicol.BPM(code); ok {
+		if l, _ := s.session(); l == nil {
+			s.Eng.SetBPM(bpm)
+		}
+	}
+	s.feed.setBPM(s.Eng.BPM())
+	s.mu.Lock()
+	was, waits := s.running, ""
+	if was && s.changeOn == OnBar {
+		waits = OnBar
+	}
+	s.running = true
+	s.mu.Unlock()
+	s.feed.setCode(code, samples)
+	if !was {
+		s.start()
+		if s.StartsIn() > 0 {
+			waits = OnBar
+		}
+	}
+	last := 1
+	for _, r := range code {
+		if r == '\n' {
+			last++
+		}
+	}
+	s.note(Note{Kind: "ran", First: 1, Last: last, RunID: id, When: waits})
+}
+
+// startAhead is how far ahead of the audio a first run waiting for a Link
+// session's bar line may start: the code must reach Glicol before then.
+const startAhead = 0.15
+
+// start begins the music. Glicol's clock starts on the sample the engine's
+// first bar does; with a Link session followed, that is the session's next
+// bar line.
+func (s *Seq) start() {
+	s.mu.Lock()
+	s.startAt = 0
+	s.mu.Unlock()
+	if s.Linked() {
+		if !s.Eng.Playing() {
+			s.Eng.PlayThen(nil)
+		}
+		if at, ok := s.linkStart(s.Eng.Now() + startAhead); ok {
+			s.feed.startOn(int64(math.Round(at * engine.SampleRate)))
+			return
+		}
+	} else if !s.Eng.Playing() {
+		// the transport and Glicol start together, before another sample
+		s.Eng.PlayThen(s.feed.start)
+		return
+	}
+	s.Eng.SetDownbeat(s.Eng.Now())
+	s.feed.start()
+}
+
+// Stop ends the music and silences the engine. Glicol forgets the code and
+// its clock: the next run starts from the top.
+func (s *Seq) Stop(hush bool) {
+	s.mu.Lock()
+	s.running = false
+	s.pending = nil
+	s.startAt = 0
+	s.mu.Unlock()
+	s.feed.stop()
+	s.Eng.MuteNewTracks(false)
+	if hush {
+		s.Eng.Hush()
+	} else {
+		s.Eng.Stop()
+	}
+}
+
+// StopOne silences one chain. Glicol goes on making it, so the others keep
+// their place; taking the chain out of the code and running again ends it.
+func (s *Seq) StopOne(name string) error {
+	if !s.Eng.SilenceTrack(name) {
+		return fmt.Errorf("no chain called %s is playing", name)
+	}
+	return nil
+}
+
+// Check reports what Glicol would refuse, without playing anything.
+func (s *Seq) Check(code string) []Note {
+	<-s.ready
+	if err := s.Err(); err != nil {
+		return []Note{{Kind: "err", Text: err.Error()}}
+	}
+	samples, missing := s.samplesFor(code)
+	if missing != nil {
+		return []Note{*missing}
+	}
+	if err := s.try(code, samples, true); err != nil {
+		return []Note{refusal(code, err)}
+	}
+	return nil
+}
+
+// Render plays code through the engine without a sound device: seconds of
+// it, written a block at a time. The notes are what Glicol refused.
+// cacheDir keeps the compiled engine between renders ("": none).
+func Render(eng *engine.Engine, cacheDir, code string, seconds float64, write func([]float32) error) ([]Note, error) {
+	s := New(eng, cacheDir)
+	defer s.Close()
+	<-s.ready
+	if err := s.Err(); err != nil {
+		return nil, err
+	}
+	s.Run(code, 0)
+	notes := s.Notes()
+	if slices.ContainsFunc(notes, func(n Note) bool { return n.Kind == "err" }) {
+		return notes, nil
+	}
+	err := eng.RenderOffline(seconds, func(float64) error {
+		if err := s.feed.takeErr(); err != nil {
+			return fmt.Errorf("Glicol itself failed: %s", firstLine(err.Error()))
+		}
+		return nil
+	}, write)
+	if n := s.feed.takeSilenced(); n > 0 {
+		notes = append(notes, Note{Kind: "log", Warn: true, Text: fmt.Sprintf("Glicol gave %d samples that were not numbers; they were played as silence", n)})
+	}
+	return notes, err
+}

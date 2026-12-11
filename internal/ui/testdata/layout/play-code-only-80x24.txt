@@ -1,0 +1,24 @@
+  code  Alt+Enter run · ^G stop · a change lands on the bar
+   1 // bpm 120
+   2 bass: saw 55
+   3   >> lpf 300.0 1.0
+   4
+   5   >> mul 0.3
+   6 // the end
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  play  ▶ 60  1 ●○○○  rec off                              code only  no audio
+

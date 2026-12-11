@@ -1,0 +1,191 @@
+package live
+
+import (
+	"math"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/susynth/susynth-glicol/internal/engine"
+)
+
+// testCache keeps the compiled engine for every test in the package.
+var testCache = func() string {
+	d, err := os.MkdirTemp("", "susynth-glicol-test-")
+	if err != nil {
+		return ""
+	}
+	return d
+}()
+
+func render(t *testing.T, code string, seconds float64) ([]float32, []Note, *engine.Engine) {
+	t.Helper()
+	eng := engine.New()
+	var out []float32
+	notes, err := Render(eng, testCache, code, seconds, func(b []float32) error {
+		out = append(out, b...)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out, notes, eng
+}
+
+func peak(s []float32) (p float64) {
+	for _, x := range s {
+		p = math.Max(p, math.Abs(float64(x)))
+	}
+	return p
+}
+
+func TestRenderIsGlicolsSoundThroughTheMixer(t *testing.T) {
+	out, notes, eng := render(t, "lead: sin 440 >> mul 0.25\nbass: sin 110 >> mul 0.25", 1)
+	for _, n := range notes {
+		if n.Kind == "err" {
+			t.Fatalf("refused: %+v", n)
+		}
+	}
+	if len(out) != 2*engine.SampleRate {
+		t.Fatalf("%d samples", len(out))
+	}
+	// Two sines at 0.25 each: the peak is just under 0.5, as Glicol alone
+	// gives it, and well under what the limiter holds down.
+	if p := peak(out[len(out)/2:]); p < 0.45 || p > 0.5 {
+		t.Fatalf("peak %v, want about 0.5", p)
+	}
+	if got := eng.Played(); len(got) != 2 || got[0] != "lead" || got[1] != "bass" {
+		t.Fatalf("tracks, in the order of the code: %v", got)
+	}
+}
+
+func TestRefusedCode(t *testing.T) {
+	out, notes, _ := render(t, "a: sin 440\nb: sin 110 >> nosuch 1", 0.1)
+	if len(notes) != 1 || notes[0].Kind != "err" || notes[0].Line != 2 {
+		t.Fatalf("%+v", notes)
+	}
+	if len(out) != 0 {
+		t.Fatal("refused code was rendered")
+	}
+}
+
+func TestCodeThatMakesGlicolFailIsRefused(t *testing.T) {
+	_, notes, _ := render(t, "a: sin 440 >> pan 0.5", 0.1)
+	if len(notes) != 1 || notes[0].Kind != "err" || !strings.Contains(notes[0].Text, "pan ~p") {
+		t.Fatalf("%+v", notes)
+	}
+}
+
+func TestTempoFromAComment(t *testing.T) {
+	// At 240 bpm a bar is a second: two steps are half a second apart.
+	out, _, eng := render(t, "// bpm 240\no: seq 60 60 >> bd 0.05", 1)
+	if eng.BPM() != 240 {
+		t.Fatalf("bpm %v", eng.BPM())
+	}
+	// The kick's loudest moments: one near the start, one near the middle.
+	first, second := peak(out[:2*4800]), peak(out[2*24000:2*28800])
+	quiet := peak(out[2*16000 : 2*23000])
+	if first < 0.2 || second < 0.2 || quiet > first/4 {
+		t.Fatalf("kicks %v and %v, between them %v", first, second, quiet)
+	}
+}
+
+// play renders seconds of sound from a live sequencer, a block at a time,
+// with no clock but the engine's own.
+func play(s *Seq, seconds float64) []float32 {
+	var out []float32
+	for left := int(seconds * engine.SampleRate); left > 0; left -= 480 {
+		s.tick()
+		out = append(out, s.Eng.Render(480)...)
+	}
+	return out
+}
+
+func trackNames(e *engine.Engine) (names []string) {
+	for _, t := range e.Snapshot().Tracks {
+		names = append(names, t.Name)
+	}
+	return names
+}
+
+func TestAChangeWaitsForTheBarAndStopStartsAgain(t *testing.T) {
+	s := New(engine.New(), testCache)
+	defer s.Close()
+	<-s.Ready()
+	if err := s.Err(); err != nil {
+		t.Fatal(err)
+	}
+	const a = "a: sin 220 >> mul 0.1"
+	s.Run(a, 0)
+	if ns := s.Notes(); len(ns) != 1 || ns[0].Kind != "ran" || ns[0].When != "" {
+		t.Fatalf("the first run: %+v", ns)
+	}
+	play(s, 1)
+	if got := trackNames(s.Eng); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("tracks %v", got)
+	}
+
+	// A second chain, a second in: it waits for the bar line, at 2 s.
+	s.Run(a+"\nb: sin 330 >> mul 0.1", 0)
+	if ns := s.Notes(); len(ns) != 1 || ns[0].Kind != "ran" || ns[0].When != OnBar {
+		t.Fatalf("the change: %+v", ns)
+	}
+	play(s, 0.9)
+	if got := trackNames(s.Eng); len(got) != 1 {
+		t.Fatalf("before the bar: tracks %v", got)
+	}
+	play(s, 0.2)
+	if got := trackNames(s.Eng); len(got) != 2 || got[1] != "b" {
+		t.Fatalf("after the bar: tracks %v", got)
+	}
+
+	// Code Glicol refuses changes nothing.
+	s.Run("a: sin 220 >> nosuch 1", 0)
+	if ns := s.Notes(); len(ns) != 1 || ns[0].Kind != "err" || ns[0].Line != 1 {
+		t.Fatalf("refused code: %+v", ns)
+	}
+	if out := play(s, 0.5); peak(out[len(out)/2:]) < 0.1 || !s.Running() {
+		t.Fatal("the music stopped at refused code")
+	}
+
+	// With changes at once, a chain is gone within a block or two.
+	s.SetChangeOn(OnNow)
+	s.Run("b: sin 330 >> mul 0.1", 0)
+	play(s, 0.05)
+	if got := s.feed.names; len(got) != 1 || got[0] != "b" {
+		t.Fatalf("at once: Glicol plays %v", got)
+	}
+
+	s.Stop(false)
+	if out := play(s, 0.5); peak(out[len(out)/2:]) > 1e-4 || s.Running() || len(trackNames(s.Eng)) != 0 {
+		t.Fatalf("after Stop: peak %v, running %v, tracks %v", peak(out[len(out)/2:]), s.Running(), trackNames(s.Eng))
+	}
+	s.Run(a, 0)
+	if out := play(s, 0.5); peak(out[len(out)/2:]) < 0.09 {
+		t.Fatalf("after running again: peak %v", peak(out))
+	}
+	if got := trackNames(s.Eng); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("after running again: tracks %v", got)
+	}
+}
+
+func TestSonicPiSamplesPlayInGlicol(t *testing.T) {
+	out, notes, _ := render(t, `kick: seq 60 _ 60 _ >> sp \bd_haus >> mul 0.8`, 1.5)
+	for _, n := range notes {
+		if n.Kind == "err" {
+			t.Fatalf("%+v", n)
+		}
+	}
+	// at 120 bpm a bar is 2 s: the kicks fall at 0 and 1 s
+	first, second, between := peak(out[:2*4800]), peak(out[2*48000:2*52800]), peak(out[2*30000:2*46000])
+	if first < 0.2 || second < 0.2 || between > first/3 {
+		t.Fatalf("kicks %v and %v, between them %v", first, second, between)
+	}
+}
+
+func TestAMissingSampleIsNamedOnItsLine(t *testing.T) {
+	_, notes, _ := render(t, "a: sin 440 >> mul 0.1\nb: seq 60 >> sp \\no_such_thing", 0.1)
+	if len(notes) != 1 || notes[0].Kind != "err" || notes[0].Line != 2 || !strings.Contains(notes[0].Text, `\no_such_thing`) {
+		t.Fatalf("%+v", notes)
+	}
+}

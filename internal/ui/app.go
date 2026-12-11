@@ -1,0 +1,1002 @@
+// Package ui is the terminal front end: editor, track panes, step display,
+// transport and toasts. It is a Mint program: min-kit runs the terminal,
+// the trail, the pages, the pane titles, the footer and the pop-ups, and
+// susynth draws what is inside its panes (the code, the piano roll, the
+// lists) and keeps its own keys. The small helpers (wording, clipping,
+// cleaning text, checking paths) come from min-base.
+package ui
+
+import (
+	"github.com/CurtisD4q/min-base/clean"
+	"github.com/CurtisD4q/min-base/safefile"
+	txt "github.com/CurtisD4q/min-base/text"
+	"github.com/CurtisD4q/min-base/values"
+
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	mint "github.com/CurtisD4q/min-kit"
+
+	"github.com/susynth/susynth-glicol/internal/audio"
+	"github.com/susynth/susynth-glicol/internal/config"
+	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/journal"
+	"github.com/susynth/susynth-glicol/internal/link"
+	"github.com/susynth/susynth-glicol/internal/live"
+	"github.com/susynth/susynth-glicol/internal/midi"
+	"github.com/susynth/susynth-glicol/internal/osc"
+	"github.com/susynth/susynth-glicol/internal/paths"
+)
+
+// Options come from the command line.
+type Options struct {
+	Version string // the release, shown on the Help page
+	File    string // optional .rb set to open
+	Sink    string // overrides config when non-empty
+	Theme   string // overrides config when non-empty
+	// NoRecovery keeps no copy of unsaved code to offer back after a crash.
+	NoRecovery bool
+}
+
+const starter = `// susynth-glicol: Glicol code, running in Glicol's own engine.
+// Alt+Enter runs everything: a change is heard from the next bar.
+// ^G stops. ^Q quits. Alt+m opens the pages.
+// Each chain with a plain name is a track. A chain whose name starts
+// with ~ is not heard by itself: other chains use it.
+// bpm 120
+
+kick: seq 60 60 60 60 >> bd 0.3 >> mul 0.5
+
+hat: seq _60 _60 _60 _~h~h >> hh 0.03 >> mul 0.3
+~h: choose 60
+
+bass: seq 36 _ _36 _ 39 _ _34 _ >> sawsynth 0.01 0.2
+  >> lpf ~sweep 1.0 >> mul 0.3
+~sweep: sin 0.2 >> mul 300 >> add 600
+
+// lead: edit the notes and press Alt+Enter again while it plays
+lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15
+  >> mul 0.12 >> plate 0.2
+`
+
+type prompt struct {
+	label string
+	buf   []rune
+	kind  string // "save" | "load"
+}
+
+// App is the whole UI state.
+type App struct {
+	tap    *tapTest     // the output delay's tap test, while it runs (tap.go)
+	ctx    *mint.Ctx    // while a key is being handled: to change page
+	scr    *mint.Screen // the page shown
+	inMint bool         // running under Mint: questions are its pop-ups
+
+	cfg config.Config
+	eng *engine.Engine
+	ed  *Editor
+	th  *Theme
+
+	sink      audio.Sink
+	cancel    context.CancelFunc
+	runDone   chan struct{}
+	audioFail chan error
+
+	setName string
+	dirty   bool
+
+	errs      []codeErr
+	lineSnap  []string    // buffer lines when the markers were last aligned
+	lineEdits []lineEdit  // edits that moved lines, for lighting up code that plays
+	runEpoch  map[int]int // run id -> len(lineEdits) when it ran
+
+	oscIn      *osc.Server      // OSC in, when on (outputs.go)
+	lnk        *link.Link       // the Link session, when Link is on (outputs.go)
+	lnkPlaying bool             // the session's transport as last acted on
+	dropSeen   int              // dropouts the bottom band has seen
+	dropAt     time.Time        // when it saw the last
+	dropSaid   engine.DropCause // the cause it last explained, and when
+	dropSaidAt time.Time
+	setFile    string        // the file the set was read from or saved to, when there is one
+	feed       *audio.Feed   // live audio input, when on (outputs.go)
+	inLate     time.Duration // how late live input reaches a recording
+	inLateAt   time.Time
+	midiIn     io.Closer         // MIDI input, when on (outputs.go)
+	midiPorts  func() []string   // the devices it is listening to
+	midiCC     chan midi.Message // control changes waiting for the next frame
+	learning   string            // MIDI learn: the target waiting for a knob to move
+	midiInPath string
+	oscInPort  int
+	seq        *live.Seq
+	seqCancel  context.CancelFunc
+	waitToast  bool
+	clipboard  string // what ^C or ^X copied last
+	side       sidePane
+	laterMsgs  chan laterMsg
+	marks      map[int]bool
+
+	log       []logLine // session log: errors, puts, cues, what you did
+	logOff    int       // lines above the newest; 0 keeps the latest in view
+	status    string    // the message row; it does not expire
+	statusErr bool
+	statusAt  time.Time
+
+	prompt   *prompt
+	awaiting string // "mute", "solo" or "stop" while a track number is expected; "view" while a page's number is (Alt+v)
+	// the Tracks pane, when it has the keys (Alt+c): the track chosen, by
+	// number and by place in case that number stops, and the first row shown
+	tp trackPane
+	// sideps is the place of the Mixer, Sounds and Plug-ins in the pane
+	// beside the code: their own, apart from their pages'
+	sideps pageState
+
+	version string // the release, for the Help page ("" in tests)
+
+	views    *viewServer // viewer windows (nil: none can join)
+	viewsErr error       // why not
+	awaitBuf string
+
+	page page
+	ps   pageState
+
+	outs []engineOutput
+
+	recFile string
+	quit    bool
+	// rec keeps copies of unsaved code; nil when off.
+	rec *mint.Recovery
+}
+
+// Run starts the interactive UI.
+func Run(o Options) error {
+	cfg, first := config.Load()
+	if o.Sink != "" {
+		cfg.Sink = o.Sink
+	}
+	if o.Theme != "" {
+		cfg.Theme = o.Theme
+	}
+	if !mint.Interactive() {
+		return errors.New("susynth needs an interactive terminal (for headless use try: susynth render set.syn -o out.wav)")
+	}
+	a := newApp(cfg)
+	a.version = o.Version
+	a.applyInput()
+	// Glicol starts in the background; the editor is usable straight away
+	a.seq = live.New(a.eng, paths.CacheDir())
+	a.seq.SetChangeOn(cfg.ChangeOn)
+	sctx, scancel := context.WithCancel(context.Background())
+	a.seqCancel = scancel
+	a.seq.Start(sctx)
+	a.applyLink()
+	a.loadInitial(o, first)
+	a.applyLowBuffer()
+	a.startAudio(cfg.Sink)
+	if first && !a.statusErr {
+		a.say("welcome! ^E runs the block under the cursor — audio: "+a.sink.Name(), false)
+	}
+	a.reloadSamples(false)
+	if err := a.startViews(); err != nil {
+		a.viewsErr = err
+	}
+	defer a.shutdown()
+	a.rec = a.recovery(o)
+	a.inMint = true
+	mint.ToastDuration = 4 * time.Second
+	a.app().Run()
+	return nil
+}
+
+func newApp(cfg config.Config) *App {
+	a := &App{cfg: cfg, eng: engine.New(), th: themeByName(cfg.Theme),
+		marks: map[int]bool{}, audioFail: make(chan error, 1), laterMsgs: make(chan laterMsg, 8)}
+	a.eng.SetBPM(cfg.BPM)
+	a.eng.SetJournal(journal.New())
+	a.ps.closed = map[string]bool{"Samples": true, "Drum synths": true}
+	a.usePalette()
+	return a
+}
+
+func (a *App) loadInitial(o Options, first bool) {
+	text := starter
+	switch {
+	case o.File != "":
+		if b, err := os.ReadFile(paths.Expand(o.File)); err == nil {
+			text = string(b)
+			a.setName = strings.TrimSuffix(filepath.Base(o.File), ".glicol")
+			a.setFile = paths.Expand(o.File)
+		} else {
+			a.setName = strings.TrimSuffix(filepath.Base(o.File), ".glicol")
+		}
+	case !first && a.cfg.AutoLoad && a.cfg.Set != "":
+		// The name comes from config.json, which anything could have
+		// written: only read a set that is inside the sets folder.
+		if p := filepath.Join(paths.SetsDir(), a.cfg.Set+".glicol"); !values.Within(paths.SetsDir(), p) {
+			a.say("not loading "+clean.Line(a.cfg.Set)+": it is outside the sets folder", true)
+		} else if b, err := os.ReadFile(p); err == nil {
+			text, a.setName, a.setFile = string(b), a.cfg.Set, p
+		}
+	}
+	a.ed = newEditor(text)
+	a.lineSnap = a.ed.Lines()
+	// start on the first real statement so ^E does something straight away
+	for i := range a.ed.lines {
+		if t := strings.TrimSpace(a.ed.Line(i)); t != "" && !strings.HasPrefix(t, "#") {
+			a.ed.row = i
+			break
+		}
+	}
+}
+
+func (a *App) shutdown() {
+	if a.views != nil {
+		a.views.stop()
+	}
+	a.eng.StopRecording() // a recording still going is finished and kept
+	a.seqCancel()
+	if a.lnk != nil {
+		a.lnk.Stop()
+	}
+	if a.oscIn != nil {
+		a.oscIn.Close()
+	}
+	if a.feed != nil {
+		a.eng.SetInput(nil)
+		a.feed.Close()
+	}
+	if a.midiIn != nil {
+		a.midiIn.Close()
+	}
+	a.seq.Close()
+	a.eng.SetOutputs(nil)
+	for _, o := range a.outs {
+		o.Close()
+	}
+	a.stopAudio()
+	a.cfg.Theme = a.th.Name
+	a.cfg.BPM = a.eng.BPM()
+	a.cfg.Set = a.setName
+	_ = a.cfg.Save()
+}
+
+func (a *App) say(msg string, isErr bool) {
+	kind := "info"
+	if isErr {
+		kind = "err"
+	}
+	a.addLog(kind, msg, 0)
+}
+
+// addLog keeps one session line. Cues are recorded but do not replace the
+// message row, so a stream of cues cannot hide an error.
+func (a *App) addLog(kind, text string, line int) {
+	a.log = append(a.log, logLine{At: time.Now(), Kind: kind, Text: text, Line: line})
+	if len(a.log) > 400 {
+		a.log = append([]logLine(nil), a.log[len(a.log)-400:]...)
+	}
+	if kind != "cue" {
+		a.status, a.statusErr, a.statusAt = text, kind == "err", time.Now()
+		if a.inMint && (kind == "info" || kind == "err") {
+			// Shown on the footer for a few seconds; the log keeps it (Alt+l).
+			if kind == "err" {
+				mint.ToastError(text)
+			} else {
+				mint.Toast(text)
+			}
+		}
+	}
+}
+
+// ---- audio ----------------------------------------------------------------
+
+func (a *App) startAudio(name string) {
+	a.stopAudio()
+	s, err := audio.Open(name)
+	if err != nil {
+		a.say("no sound: "+err.Error()+" — running silent; ^R still records", true)
+		s, _ = audio.Open("none")
+	}
+	a.runAudio(s)
+}
+
+// runAudio plays the engine into s, on a goroutine of its own.
+func (a *App) runAudio(s audio.Sink) {
+	a.sink = s
+	a.eng.SetLowLatency(audio.LowLatency(s))
+	if p, ok := s.(audio.Pulling); ok { // the device is the clock
+		a.eng.SetPulledFrom(p.Pulled)
+	} else {
+		a.eng.SetPulledFrom(nil)
+	}
+	if h, ok := s.(audio.Heard); ok { // the playhead follows the sound itself
+		a.eng.SetHeardFrom(h.Heard, s.Latency())
+	} else {
+		a.eng.SetHeardFrom(nil, 0)
+	}
+	defer a.applyOutputs()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel = cancel
+	a.runDone = make(chan struct{})
+	done, eng, delay := a.runDone, a.eng, a.outDelay()
+	a.tap = nil // its clicks were timed for the output before
+	go func() {
+		defer close(done)
+		if err := eng.Run(ctx, s.Write, delay); err != nil && ctx.Err() == nil {
+			select {
+			case a.audioFail <- err:
+			default:
+			}
+		}
+	}()
+}
+
+func (a *App) stopAudio() {
+	if a.cancel != nil {
+		a.cancel()
+	}
+	// The sink is closed before the engine is waited for: the engine may
+	// be inside the sink's Write, waiting for a device that has stopped
+	// taking sound (a sound server gone, a card unplugged), and only Close
+	// wakes it. Waiting first froze susynth on Alt+a, a new output in
+	// Settings, or ^Q.
+	if a.sink != nil {
+		a.sink.Close()
+	}
+	if a.cancel != nil {
+		<-a.runDone
+		a.cancel = nil
+	}
+	a.sink = nil
+}
+
+func (a *App) cycleAudio() { a.stepAudio(1) }
+
+// ---- main loop --------------------------------------------------------------
+
+// ---- keys -------------------------------------------------------------------
+
+// loopRe finds the line a heard chain begins on: "bass: saw 55". A chain
+// is what a live_loop was in susynth: a track.
+var loopRe = regexp.MustCompile(`^\s*([a-z][a-z0-9_]*)\s*:`)
+
+// trackOnCursor finds the chain the cursor is in and its track number.
+func (a *App) trackOnCursor() (int, string, bool) {
+	name := a.loopOnCursor()
+	if name == "" {
+		return 0, "", false
+	}
+	for _, t := range a.eng.Snapshot().Tracks {
+		if t.Name == name {
+			return t.ID, t.Name, true
+		}
+	}
+	return 0, name, false
+}
+
+func (a *App) handleKey(k key) {
+	if a.tap != nil {
+		a.tapKey(k)
+		return
+	}
+	if a.prompt != nil {
+		a.awaiting, a.awaitBuf = "", ""
+		a.promptKey(k)
+		return
+	}
+	if a.awaiting != "" {
+		a.trackCommand(k)
+		return
+	}
+	// The shortcuts are Alt+key. Esc on its own goes back to Play, gives the
+	// Tracks pane's keys back and closes questions; it is not a shortcut's
+	// first half, and it does not clear the log or an error.
+	from := a.page // the page a page-cycling key counts from
+	if k.alt && k.kind == kRune && k.r == 'm' {
+		if a.ctx != nil {
+			a.ctx.OpenPages()
+		}
+		return
+	}
+	if k.alt && k.kind == kRune {
+		if step := pageStep(k.r); step != 0 {
+			a.stepPage(from, step)
+			return
+		}
+	}
+	if k.alt {
+		a.altKey(k)
+		return
+	}
+	if a.tp.focus {
+		if a.page == pagePlay {
+			switch a.side {
+			case sideTracks:
+				a.tracksKey(k)
+				return
+			case sideMixer, sideSounds:
+				a.sideToolKey(k)
+				return
+			}
+		}
+		a.tp.focus = false
+	}
+	if a.page != pagePlay {
+		// transport keys work everywhere; the rest belongs to the page
+		if k.kind == kCtrl && strings.ContainsRune("gprq", k.r) {
+			a.ctrlKey(k.r)
+			return
+		}
+		a.pageKey(k)
+		return
+	}
+	a.editorKey(k)
+}
+
+// editorKey handles typing, moving, selecting and clipboard keys in the editor.
+func (a *App) editorKey(k key) {
+	ed := a.ed
+	// moving: Shift extends the selection, anything else drops it
+	move := func(f func()) {
+		if k.shift {
+			ed.Mark()
+		} else {
+			ed.Unmark()
+		}
+		f()
+		ed.BreakRun()
+	}
+	edit := func(kind string, f func()) {
+		ed.Checkpoint(kind)
+		f()
+		a.edited()
+	}
+	switch k.kind {
+	case kCtrl:
+		switch k.r {
+		case 'a':
+			ed.SelectAll()
+		case 'c':
+			a.copySelection(false)
+		case 'x':
+			a.copySelection(true)
+		case 'v':
+			if a.clipboard == "" {
+				a.say("nothing copied yet — select with Shift+arrows and ^C (or paste with your terminal's paste key)", false)
+				return
+			}
+			edit("", func() { ed.InsertText(a.clipboard) })
+		case 'z':
+			if ed.Undo() {
+				a.edited()
+			} else {
+				a.say("nothing to undo", false)
+			}
+		case 'y':
+			if ed.Redo() {
+				a.edited()
+			} else {
+				a.say("nothing to redo", false)
+			}
+		case 'k':
+			edit("", func() { ed.Unmark(); ed.KillLine() })
+		default:
+			a.ctrlKey(k.r)
+		}
+	case kPaste:
+		if k.text != "" {
+			edit("", func() { ed.InsertText(k.text) })
+		}
+	case kEsc:
+		ed.Unmark()
+	case kRune:
+		kind := "type"
+		if k.r == ' ' {
+			kind = "space"
+		}
+		if _, _, sel := ed.Selection(); sel {
+			kind = ""
+		}
+		edit(kind, func() { ed.DeleteSelection(); ed.Insert(k.r) })
+	case kTab:
+		if k.shift {
+			return // Shift+Tab is a plug-in's controls' key: it types nothing
+		}
+		edit("", func() { ed.DeleteSelection(); ed.Insert(' '); ed.Insert(' ') })
+	case kEnter:
+		edit("", func() { ed.DeleteSelection(); ed.Newline() })
+	case kBackspace:
+		if _, _, sel := ed.Selection(); sel {
+			edit("", func() { ed.DeleteSelection() })
+		} else {
+			edit("back", func() { ed.Unmark(); ed.Backspace() })
+		}
+	case kDelete:
+		if _, _, sel := ed.Selection(); sel {
+			edit("", func() { ed.DeleteSelection() })
+		} else {
+			edit("del", func() { ed.Unmark(); ed.Delete() })
+		}
+	case kUp, kDown:
+		if k.ctrl {
+			a.nudge(map[bool]int{true: 1, false: -1}[k.kind == kUp], k.shift)
+			return
+		}
+		move(func() { ed.Vert(map[bool]int{true: -1, false: 1}[k.kind == kUp]) })
+	case kLeft:
+		move(ed.Left)
+	case kRight:
+		move(ed.Right)
+	case kHome:
+		move(ed.Home)
+	case kEnd:
+		move(ed.End)
+	case kPgUp:
+		move(func() { ed.Vert(-10) })
+	case kPgDn:
+		move(func() { ed.Vert(10) })
+	}
+}
+
+// copySelection copies (or cuts) the selection, or the current line when
+// nothing is selected, to susynth's clipboard and the system clipboard.
+func (a *App) copySelection(cut bool) {
+	ed := a.ed
+	text := ed.SelectedText()
+	whole := text == ""
+	if whole {
+		text = ed.Line(ed.row) + "\n"
+	}
+	a.clipboard = text
+	copyToSystem(text)
+	n := strings.Count(strings.TrimSuffix(text, "\n"), "\n") + 1
+	what := txt.Count(n, "line")
+	if !whole && n == 1 {
+		what = txt.Count(len([]rune(text)), "character")
+	}
+	if !cut {
+		ed.Unmark()
+		a.say("copied "+what, false)
+		return
+	}
+	ed.Checkpoint("")
+	if whole {
+		ed.KillLine()
+	} else {
+		ed.DeleteSelection()
+	}
+	a.edited()
+	a.say("cut "+what+" — ^V pastes, ^Z undoes", false)
+}
+
+func (a *App) edited() {
+	a.dirty = true
+	lines := a.ed.Lines()
+	if a.lineSnap != nil && len(lines) != len(a.lineSnap) {
+		a.errs = remapErrs(a.errs, a.lineSnap, lines)
+		a.marks = remapMarks(a.marks, a.lineSnap, lines)
+		p, s := lineAffinity(a.lineSnap, lines)
+		a.lineEdits = append(a.lineEdits, lineEdit{p, s, len(a.lineSnap), len(lines)})
+	}
+	a.lineSnap = lines
+}
+
+func (a *App) altKey(k key) {
+	if isLogScroll(k) {
+		if a.page == pagePlay && a.side == sideLog {
+			a.scrollLog(k, 8)
+			return
+		}
+		if a.page == pagePlay && (k.kind == kUp || k.kind == kDown) && a.numberUnderCursor() {
+			a.nudge(map[bool]int{true: 1, false: -1}[k.kind == kUp], k.shift)
+			return
+		}
+		// Alt+arrows are not a shortcut. Treat them as plain movement, which is
+		// what they did before the log learned to scroll.
+		k.alt = false
+		if a.page == pagePlay {
+			a.editorKey(k)
+		} else {
+			a.pageKey(k)
+		}
+		return
+	}
+	switch {
+	case k.kind == kEnter:
+		a.eval(true)
+	case k.kind != kRune:
+	case k.r >= '1' && k.r <= '9':
+		// A digit on its own used to mute, and caught people by surprise.
+		// Mute and stop now ask for a number on purpose.
+		a.say("tracks: Alt+u then a number mutes, Alt+k then a number stops, Alt+s solos", false)
+	case k.r == 'u':
+		a.awaiting, a.awaitBuf = "mute", ""
+		a.say("mute: track number (Enter confirms)", false)
+	case k.r == 'k':
+		a.awaiting, a.awaitBuf = "stop", ""
+		a.say("stop: track number, or Enter for the loop under the cursor", false)
+	case k.r == 's':
+		a.awaiting = "solo"
+		a.say("solo: press a track number (0 clears)", false)
+	case k.r == '-' || k.r == '=' || k.r == '+' || k.r == '_':
+		id, name, ok := a.trackOnCursor()
+		if name == "" {
+			a.say("put the cursor in a chain to change its level", true)
+			return
+		}
+		if !ok {
+			a.say(":"+name+" is not playing — ^E runs it", true)
+			return
+		}
+		d := 0.1
+		if k.r == '-' || k.r == '_' {
+			d = -0.1
+		}
+		if v, ok := a.eng.AdjustLevel(id, d); ok {
+			a.say(fmt.Sprintf(":%s level %d%%", name, int(v*100+0.5)), false)
+		}
+	case k.r == ',' || k.r == '<':
+		a.filterKey(map[bool]int{true: -4, false: -1}[k.r == '<'])
+	case k.r == '.' || k.r == '>':
+		a.filterKey(map[bool]int{true: 4, false: 1}[k.r == '>'])
+	case k.r == 'l':
+		if a.page != pagePlay {
+			a.gotoPage(pagePlay)
+		}
+		a.setCodeOnly(false)
+		if a.side == sideLog {
+			a.side = sideTracks
+			a.say("tracks — Alt+l shows the log", false)
+		} else {
+			a.side = sideLog
+			a.logOff = 0
+			a.say("log — Alt+↑↓ scrolls, Alt+l goes back to tracks", false)
+		}
+	case k.r == 'r':
+		if a.page != pagePlay {
+			a.gotoPage(pagePlay)
+		}
+		a.chooseSide()
+	case k.r == 'c':
+		a.chooseTracks()
+	case k.r == 'v':
+		a.chooseView()
+	case k.r == 't':
+		a.th = nextTheme(a.th)
+		a.usePalette()
+		a.say("theme: "+a.th.Name, false)
+	case k.r == 'a':
+		a.cycleAudio()
+	}
+}
+
+func (a *App) ctrlKey(r rune) {
+	switch r {
+	case 'e':
+		a.eval(false)
+	case 'g':
+		a.linkTransport(false)
+		a.seq.Stop(true)
+		a.marks = map[int]bool{}
+		a.say("stopped every loop (^E or ^P to start again)", false)
+	case 'p':
+		if a.seq.Running() || a.eng.Playing() {
+			a.linkTransport(false)
+			a.seq.Stop(false)
+			a.marks = map[int]bool{}
+			a.say("stopped", false)
+		} else {
+			a.eval(true)
+		}
+	case 'r':
+		a.toggleRecord()
+	case 's':
+		a.startPrompt("save", "save set as: ", a.setName)
+	case 'o':
+		a.startPrompt("load", "load set: ", "")
+		a.say("sets: "+a.listSets(), false)
+	case 'l':
+		a.errs = nil
+		a.say("error markers cleared — the log keeps them (Alt+l)", false)
+	case 'q':
+		a.quit = true // Mint asks canLeave before it closes
+	}
+}
+
+// ---- eval -------------------------------------------------------------------
+
+// codeErr is an error to mark in the editor; line is 0-based, -1 = none.
+type codeErr struct {
+	Line int
+	Text string
+}
+
+func (e codeErr) String() string {
+	if e.Line < 0 {
+		return e.Text
+	}
+	return fmt.Sprintf("line %d: %s", e.Line+1, e.Text)
+}
+
+// eval gives the code to Glicol: all of it, which changes only the chains
+// that differ.
+func (a *App) eval(all bool) {
+	cursor := a.ed.row + 1
+	if all {
+		cursor = 0
+	}
+	a.errs = nil
+	if !a.seq.Running() {
+		a.linkTransport(true)
+	}
+	if all { // the piano roll fits itself to the set afresh
+		a.eng.ResetRollSpans()
+	}
+	a.runStarted(a.seq.Run(a.ed.Text(), cursor))
+	if !a.seq.IsReady() {
+		if err := a.seq.Err(); err != nil {
+			return
+		}
+		a.waitToast = true
+		a.say("Glicol is still starting — your code runs the moment it's ready", false)
+	}
+}
+
+type laterMsg struct {
+	text  string
+	isErr bool
+}
+
+// later shows a message from a background job on the next frame.
+func (a *App) later(text string, isErr bool) {
+	select {
+	case a.laterMsgs <- laterMsg{text, isErr}:
+	default:
+	}
+}
+
+// pollSeq shows what Glicol reported since the last frame.
+func (a *App) pollSeq() {
+	a.pollMidi()
+	a.pollInput()
+	for len(a.laterMsgs) > 0 {
+		m := <-a.laterMsgs
+		a.say(m.text, m.isErr)
+	}
+	a.pollLink()
+	if a.waitToast && a.seq.IsReady() && !a.seq.Waiting() {
+		a.waitToast = false
+	}
+	sawErr := false
+	for _, n := range a.seq.Notes() {
+		switch n.Kind {
+		case "err":
+			e := codeErr{Line: n.Line - 1, Text: n.Text}
+			a.errs = append(a.errs, e)
+			if len(a.errs) > 20 {
+				a.errs = a.errs[len(a.errs)-20:]
+			}
+			a.addLog("err", e.String(), n.Line)
+			sawErr = true
+		case "log":
+			a.addLog("puts", n.Text, 0)
+		case "cue":
+			a.addLog("cue", n.Text, 0)
+		case "ran":
+			if n.First == 0 {
+				continue
+			}
+			for i := n.First - 1; i <= n.Last-1; i++ {
+				a.marks[i] = true
+			}
+			msg := fmt.Sprintf("running lines %d–%d", n.First, n.Last)
+			if n.When != "" {
+				msg += " on the next " + n.When
+			}
+			if time.Since(a.statusAt) < 2*time.Second && !a.statusErr {
+				// what the person just did (a nudge, going live) stays on the
+				// message row; the log has this too
+				a.log = append(a.log, logLine{At: time.Now(), Kind: "info", Text: msg})
+				continue
+			}
+			a.addLog("info", msg, 0)
+		}
+	}
+	if sawErr {
+		// an error in the same batch stays on the message row
+		for i := len(a.log) - 1; i >= 0; i-- {
+			if a.log[i].Kind == "err" {
+				a.status, a.statusErr, a.statusAt = a.log[i].Text, true, a.log[i].At
+				break
+			}
+		}
+	}
+}
+
+// ---- sets & recording --------------------------------------------------------
+
+// startPrompt asks for a name or a number. On the Play page the question
+// is typed on the line under the code, so nothing covers the code while
+// music plays; on the other pages it is a Mint pop-up.
+func (a *App) startPrompt(kind, label, initial string) {
+	if a.page != pagePlay && a.inMint {
+		title := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(label), ":"))
+		if title != "" {
+			title = strings.ToUpper(title[:1]) + title[1:]
+		}
+		name, ok := mint.Prompt(title, "", initial)
+		if !ok {
+			a.say("cancelled", false)
+			return
+		}
+		a.finishPrompt(kind, strings.TrimSpace(name))
+		return
+	}
+	a.prompt = &prompt{label: label, buf: []rune(initial), kind: kind}
+}
+
+func (a *App) promptKey(k key) {
+	p := a.prompt
+	switch {
+	case k.kind == kEsc || (k.kind == kCtrl && k.r == 'c'):
+		a.prompt = nil
+		a.say("cancelled", false)
+	case k.kind == kEnter && !k.alt:
+		name := strings.TrimSpace(string(p.buf))
+		a.prompt = nil
+		a.finishPrompt(p.kind, name)
+	case k.kind == kBackspace:
+		if len(p.buf) > 0 {
+			p.buf = p.buf[:len(p.buf)-1]
+		}
+	case k.kind == kRune && !k.alt:
+		p.buf = append(p.buf, k.r)
+	case k.kind == kPaste:
+		p.buf = append(p.buf, []rune(strings.TrimSpace(strings.SplitN(k.text, "\n", 2)[0]))...)
+	}
+}
+
+// finishPrompt acts on what was typed for a question of this kind.
+func (a *App) finishPrompt(kind, name string) {
+	switch kind {
+	case "viewterm":
+		a.cfg.ViewTerm = strings.TrimSpace(name)
+		a.saveConfig()
+		if a.cfg.ViewTerm == "" {
+			a.say("viewer windows open in a terminal susynth finds", false)
+		}
+		return
+	case "oscaddr":
+		if err := validAddr(name); err != nil {
+			a.say(err.Error(), true)
+			return
+		}
+		a.cfg.OSCAddr = name
+		a.applyOutputs()
+		a.saveConfig()
+		return
+	case "midiin":
+		a.cfg.MidiIn = name
+		a.applyOutputs()
+		a.saveConfig()
+		return
+	case "oscinport":
+		var port int
+		if _, err := fmt.Sscan(name, &port); err != nil || port < 1 || port > 65535 {
+			a.say("use a port number from 1 to 65535", true)
+			return
+		}
+		a.cfg.OSCInPort, a.cfg.OSCIn = port, true
+		a.applyOutputs()
+		a.saveConfig()
+		return
+	case "mididev":
+		a.cfg.MidiDev = name
+		a.applyOutputs()
+		a.saveConfig()
+		if a.cfg.MidiDev != "" {
+			a.say("MIDI output: "+a.cfg.MidiDev, false)
+		}
+		return
+	}
+	if name == "" {
+		if kind == "load" {
+			a.say("sets: "+a.listSets(), false)
+		}
+		return
+	}
+	switch kind {
+	case "save":
+		a.saveSet(name)
+	default:
+		a.loadSet(name)
+	}
+}
+
+var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._ -]{0,60}$`)
+
+func setPath(name string) (string, error) {
+	name = strings.TrimSuffix(name, ".glicol")
+	if !nameRe.MatchString(name) || strings.Contains(name, "..") {
+		return "", errors.New("use letters, digits, - _ . and spaces in set names")
+	}
+	return filepath.Join(paths.SetsDir(), name+".glicol"), nil
+}
+
+func (a *App) saveSet(name string) {
+	p, err := setPath(name)
+	if err == nil {
+		_, err = paths.Ensure(paths.SetsDir())
+	}
+	if err == nil {
+		err = safefile.WriteString(p, a.ed.Text(), 0o644)
+	}
+	if err != nil {
+		a.say("save failed: "+err.Error(), true)
+		return
+	}
+	a.setName, a.dirty = strings.TrimSuffix(name, ".glicol"), false
+	a.setFile = p
+	a.say("saved "+p, false)
+}
+
+func (a *App) loadSet(name string) {
+	p, err := setPath(name)
+	var b []byte
+	if err == nil {
+		b, err = os.ReadFile(p)
+	}
+	if err != nil {
+		a.say("load failed: "+err.Error(), true)
+		return
+	}
+	a.ed.SetText(string(b))
+	a.lineSnap = a.ed.Lines()
+	a.lineEdits, a.runEpoch = nil, nil // lines from the old code no longer apply
+	a.setName, a.dirty = strings.TrimSuffix(name, ".glicol"), false
+	a.errs, a.marks = nil, map[int]bool{}
+	a.setFile = p
+	a.say("loaded "+a.setName+" — Alt+Enter runs it", false)
+}
+
+func (a *App) listSets() string {
+	ents, _ := os.ReadDir(paths.SetsDir())
+	var names []string
+	for _, e := range ents {
+		if n, ok := strings.CutSuffix(e.Name(), ".glicol"); ok {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return "(none saved yet)"
+	}
+	return strings.Join(names, "  ")
+}
+
+func (a *App) toggleRecord() {
+	if a.eng.Snapshot().Recording {
+		d, err := a.eng.StopRecording()
+		if err != nil {
+			a.say("recording failed: "+err.Error(), true)
+			return
+		}
+		a.say(fmt.Sprintf("saved %s (%.0fs)", a.recFile, d.Seconds()), false)
+		return
+	}
+	if _, err := paths.Ensure(paths.RecordingsDir()); err != nil {
+		a.say("cannot create recordings folder: "+err.Error(), true)
+		return
+	}
+	a.recFile = filepath.Join(paths.RecordingsDir(), "set-"+time.Now().Format("20060102-150405")+".wav")
+	if err := a.eng.StartRecording(a.recFile); err != nil {
+		a.say("cannot record: "+err.Error(), true)
+		return
+	}
+	a.say("recording → "+a.recFile, false)
+}

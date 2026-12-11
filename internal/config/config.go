@@ -1,0 +1,107 @@
+// Package config persists the few settings susynth keeps between runs.
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+
+	"github.com/CurtisD4q/min-base/safefile"
+
+	"github.com/susynth/susynth-glicol/internal/paths"
+)
+
+// Config is saved as config.json in the config dir.
+type Config struct {
+	Theme string `json:"theme"` // default-dark, large, contrast, or one of Mint's themes (nord, gruvbox, catppuccin…)
+	Sink  string `json:"sink"`  // auto | pipewire | pulseaudio | alsa | none
+	// OutputDelay is, by output (native, pipewire…), milliseconds added to
+	// the delay susynth takes that output to have, so the playhead meets
+	// the sound on this machine.
+	OutputDelay map[string]int `json:"output_delay_ms,omitempty"`
+	// LowBuffer is the lowlatency output's buffer in milliseconds; 0 is
+	// the default (audio.DefaultLowLatencyBuffer).
+	LowBuffer int     `json:"low_latency_buffer_ms,omitempty"`
+	BPM       float64 `json:"bpm"`
+	Set       string  `json:"last_set"`
+
+	AutoLoad   bool   `json:"auto_load_last_set"` // reopen the last set on start
+	Hints      bool   `json:"show_key_hints"`     // no longer used: kept so older config files still read
+	StartOnBar bool   `json:"start_on_bar"`       // older files: changes waited for the bar
+	ChangeOn   string `json:"change_on"`          // a change to what plays is heard: bar | now
+	FrameHz    int    `json:"frame_hz"`           // screen redraw rate: 15, 30 or 60
+	// RollSteps moves the piano roll a whole cell at a time, not by eighths.
+	RollSteps bool `json:"roll_steps"`
+
+	Internal    bool   `json:"internal_synth"` // play through the built-in synth
+	Input       bool   `json:"audio_input"`    // live audio in, for sound_in and live_audio
+	OSC         bool   `json:"osc_enabled"`    // send notes to SuperDirt
+	OSCAddr     string `json:"osc_addr"`       // host:port
+	OSCIn       bool   `json:"osc_in"`         // take OSC messages in as cues (sync "/osc*/…")
+	PluginDirs  string `json:"plugin_dirs"`    // extra folders of CLAP plug-ins, as in a PATH
+	OSCInPort   int    `json:"osc_in_port"`    // the port they come in on (Sonic Pi's is 4560)
+	MidiDev     string `json:"midi_device"`    // raw MIDI device path, "" = off
+	MidiClock   bool   `json:"midi_clock"`     // send clock/start/stop to the MIDI device
+	Link        bool   `json:"link"`           // keep time with other Link programs on the network
+	LinkStart   bool   `json:"link_start"`     // start and stop with them too
+	LinkQuantum int    `json:"link_quantum"`   // beats in a bar shared with them (0: 4)
+	LinkOffset  int    `json:"link_offset_ms"` // milliseconds susynth is moved against them
+	MidiIn      string `json:"midi_input"`     // "all" for every MIDI device, or one raw device's path; "" = off
+	// MidiMap is what MIDI learn has tied: a controller's knob to a fader
+	// or a plug-in's control.
+	MidiMap    []MidiBinding `json:"midi_map,omitempty"`
+	SamplesDir string        `json:"samples_dir"` // "" = <data dir>/samples
+	// CodeOnly leaves the tool beside the code off the Play page: the
+	// editor has the whole width (Alt+r 0; Alt+r 1-6 brings a tool back).
+	CodeOnly bool `json:"play_code_only,omitempty"`
+	// ViewTerm opens viewer windows (Alt+v): a command with {cmd} where the
+	// viewer goes, or {cmdline} for it as one shell line; "" finds one.
+	ViewTerm string `json:"viewer_terminal"`
+}
+
+// Default returns first-run settings.
+func Default() Config {
+	return Config{Theme: "default-dark", Sink: "auto", BPM: 120, AutoLoad: true, Hints: true, FrameHz: 60, ChangeOn: "bar",
+		Internal: true, OSCAddr: "127.0.0.1:57120", OSCInPort: 4560, MidiClock: true}
+}
+
+func file() string { return filepath.Join(paths.ConfigDir(), "config.json") }
+
+// Load returns the saved config and whether this is the first launch.
+func Load() (Config, bool) {
+	c := Default()
+	b, err := os.ReadFile(file())
+	if err != nil {
+		return c, true
+	}
+	if json.Unmarshal(b, &c) != nil {
+		return Default(), true
+	}
+	if c.BPM < 20 || c.BPM > 400 {
+		c.BPM = 120
+	}
+	if c.FrameHz != 15 && c.FrameHz != 30 && c.FrameHz != 60 {
+		c.FrameHz = 60
+	}
+	if c.ChangeOn != "now" {
+		c.ChangeOn = "bar" // Glicol's own way, and the default
+	}
+	return c, false
+}
+
+// Save writes the config.
+func (c Config) Save() error {
+	if _, err := paths.Ensure(paths.ConfigDir()); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(c, "", "  ")
+	return safefile.Write(file(), b, 0o644)
+}
+
+// MidiBinding ties a MIDI control (a knob or fader on a controller) to
+// something it moves; see the ui package's MIDI learn for the targets.
+type MidiBinding struct {
+	Channel int    `json:"channel"` // 1 to 16
+	Control int    `json:"control"` // the controller number, 0 to 127
+	Target  string `json:"target"`
+}

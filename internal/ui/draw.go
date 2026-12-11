@@ -1,0 +1,335 @@
+package ui
+
+import (
+	"fmt"
+	mint "github.com/CurtisD4q/min-kit"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/glicol"
+)
+
+// gutterDigitsMax is the most digits a line number is shown with.
+const gutterDigitsMax = 4
+
+// gutterDigits is how many digits the line numbers of a file of n lines
+// take: two for a short file, growing to four as the file does.
+func gutterDigits(n int) int {
+	d := 2
+	for lim := 100; n >= lim && d < gutterDigitsMax; lim *= 10 {
+		d++
+	}
+	return d
+}
+
+// lineNumber is line n as the gutter shows it: set to the right in d
+// cells. A file past 9999 lines shows each number's last four digits.
+func lineNumber(n, d int) string {
+	s := fmt.Sprintf("%*d", d, n)
+	return s[len(s)-d:]
+}
+
+func (a *App) sinkName() string {
+	au := "no audio"
+	if a.sink != nil {
+		au = "audio: " + a.sink.Name()
+	}
+	return au
+}
+
+// ---- editor pane ---------------------------------------------------------------
+
+func (a *App) drawEditor(f *frame, x, y, w, h int) (int, int) {
+	th := a.th
+
+	maxErr := h / 4
+	if maxErr < 1 {
+		maxErr = 1
+	}
+	if maxErr > 8 {
+		maxErr = 8
+	}
+	errN := len(a.errs)
+	if errN > maxErr {
+		errN = maxErr
+	}
+	textH := h - errN // rows 1 to h: the frame's row 0 is not shown
+	if textH < 1 {
+		textH = 1
+	}
+	// The mark, the numbers, a space: wide enough for the last line's number.
+	digits := gutterDigits(len(a.ed.lines))
+	gutterW := digits + 2
+	textW := w - gutterW - 1
+	a.ed.scroll(textW, textH)
+
+	bad := map[int]bool{}
+	for _, e := range a.errs {
+		bad[e.Line] = true
+	}
+	bf, bl, bok := glicol.BlockRange(a.ed.Text(), a.ed.row+1)
+	lit := a.litRows()
+	for i := 0; i < textH; i++ {
+		row := a.ed.top + i
+		if row >= len(a.ed.lines) {
+			break
+		}
+		yy := y + 1 + i
+		base := th.Text
+		num := th.Gutter.over(base)
+		if row == a.ed.row {
+			// the line the cursor is on: its number says so, in the accent
+			// colour. Nothing is shaded.
+			num = style{fg: th.Title.fg, bg: -1, bold: true}
+		}
+		switch {
+		case bad[row]:
+			f.put(x, yy, '▌', th.GutterErr)
+		case a.marks[row]:
+			f.put(x, yy, '▌', th.GutterOK)
+		case bok && row+1 >= bf && row+1 <= bl:
+			// the statement ^E will run, including blank lines inside it
+			f.put(x, yy, '┊', th.Keyword.over(base))
+			num = th.Keyword.over(base)
+		}
+		f.text(x+1, yy, lineNumber(row+1, digits), num, digits)
+		a.drawCode(f, x+gutterW, yy, a.ed.lines[row], a.ed.left, textW, base)
+		if _, on := lit[row]; on {
+			// the sound this line made is starting now
+			s, e := litSpan(a.ed.lines[row])
+			for c := max(s, a.ed.left); c < e && c-a.ed.left < textW; c++ {
+				f.tint(x+gutterW+c-a.ed.left, yy, litStyle(th))
+			}
+			f.text(x+1, yy, lineNumber(row+1, digits), litStyle(th), digits)
+		}
+		// selection: the selected characters, plus one cell for a selected line break
+		for c := a.ed.left; c <= len(a.ed.lines[row]) && c-a.ed.left < textW; c++ {
+			if a.ed.Selected(row, c) {
+				f.tint(x+gutterW+c-a.ed.left, yy, th.Select)
+			}
+		}
+	}
+	// error rows: red, never a dialog
+	for i := 0; i < errN; i++ {
+		e := a.errs[len(a.errs)-errN+i]
+		yy := y + h - errN + 1 + i
+		es := style{fg: th.ErrRow.fg, bg: -1, bold: true}
+		if th.ErrRow.bg >= 0 { // a theme that shaded the row: its colour is the words' now
+			es.fg = th.ErrRow.bg
+		}
+		f.text(x+1, yy, "✗ "+e.String(), es, w-2)
+	}
+	return x + gutterW + a.ed.col - a.ed.left, y + 1 + a.ed.row - a.ed.top
+}
+
+// over fills in the background of s from base when s has none.
+func (s style) over(base style) style {
+	if s.bg < 0 {
+		s.bg = base.bg
+	}
+	return s
+}
+
+func isIdent(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// drawCode paints one line of Glicol with light colouring: a chain's name
+// and its colon, nodes, >>, ~references, \samples, numbers, the _ rests
+// of a seq, `code` and // comments.
+func (a *App) drawCode(f *frame, x, y int, line []rune, left, w int, base style) {
+	th := a.th
+	put := func(i int, r rune, s style) {
+		if i >= left && i-left < w {
+			f.put(x+i-left, y, r, s.over(base))
+		}
+	}
+	// where the chain's name ends, when the line begins one ("bass:")
+	head := -1
+	if m := chainHead.FindStringSubmatchIndex(string(line)); m != nil {
+		head = len([]rune(string(line)[:m[3]]))
+	}
+	i := 0
+	for i < len(line) {
+		r := line[i]
+		switch {
+		case r == '/' && i+1 < len(line) && line[i+1] == '/':
+			for ; i < len(line); i++ {
+				put(i, line[i], th.Comment)
+			}
+		case r == '`':
+			put(i, r, th.String)
+			for i++; i < len(line); i++ {
+				put(i, line[i], th.String)
+				if line[i] == '`' {
+					i++
+					break
+				}
+			}
+		case r == '>' && i+1 < len(line) && line[i+1] == '>':
+			put(i, r, th.Keyword)
+			put(i+1, '>', th.Keyword)
+			i += 2
+		case i < head:
+			for ; i < head; i++ {
+				put(i, line[i], th.Label)
+			}
+			for ; i < len(line) && line[i] != ':'; i++ {
+				put(i, line[i], th.Text)
+			}
+			if i < len(line) {
+				put(i, ':', th.Label)
+				i++
+			}
+		case r == '~' && i+1 < len(line) && unicode.IsLetter(line[i+1]):
+			put(i, r, th.Symbol)
+			for i++; i < len(line) && isIdent(line[i]); i++ {
+				put(i, line[i], th.Symbol)
+			}
+		case r == '\\' && i+1 < len(line) && isIdent(line[i+1]):
+			put(i, r, th.String)
+			for i++; i < len(line) && (isIdent(line[i]) || line[i] == '-'); i++ {
+				put(i, line[i], th.String)
+			}
+		case r == '_' && (i == 0 || !unicode.IsLetter(line[i-1])) && (i+1 >= len(line) || !unicode.IsLetter(line[i+1])):
+			put(i, r, th.Comment) // a rest in a seq
+			i++
+		case (unicode.IsDigit(r) || r == '-' && i+1 < len(line) && unicode.IsDigit(line[i+1])) && (i == 0 || !unicode.IsLetter(line[i-1])):
+			put(i, r, th.Number)
+			for i++; i < len(line) && (unicode.IsDigit(line[i]) || line[i] == '.'); i++ {
+				put(i, line[i], th.Number)
+			}
+		case unicode.IsLetter(r):
+			j := i
+			for j < len(line) && isIdent(line[j]) {
+				j++
+			}
+			s := th.Text
+			if glicol.Nodes[string(line[i:j])] {
+				s = th.Call
+			}
+			for ; i < j; i++ {
+				put(i, line[i], s)
+			}
+		default:
+			put(i, r, th.Text)
+			i++
+		}
+	}
+}
+
+// chainHead is a line that begins a chain: its name (group 1) and colon.
+var chainHead = regexp.MustCompile(`^\s*(~?[a-z][a-z0-9_]*)\s*:`)
+
+// ---- toast / prompt row ------------------------------------------------------------
+
+// drawLog is the session log in the right-hand pane: errors, puts and cues,
+// with the time they happened. It does not expire and it is not a dialog.
+func (a *App) drawLog(f *frame, x, y, w, h int) {
+	p := mint.NewPaint(w, h)
+	a.paintLog(p)
+	a.copyPaint(f, p, x, y+1)
+}
+
+// paintLog draws the session log with Mint's Journal: the time, a mark
+// for the kind and the words, in the layout the room calls for.
+func (a *App) paintLog(p *mint.Paint) {
+	if len(a.log) == 0 {
+		_, h := p.Size()
+		row := 2
+		if h < 4 {
+			row = 0
+		}
+		p.Text(0, row, "nothing yet", mint.RoleMuted)
+		p.Text(0, row+1, "errors, puts and cue stay here", mint.RoleMuted)
+		return
+	}
+	if a.logOff > len(a.log)-1 {
+		a.logOff = len(a.log) - 1
+	}
+	entries := make([]mint.JournalEntry, len(a.log))
+	for i, l := range a.log {
+		kind := mint.JournalPlain
+		switch l.Kind {
+		case "err":
+			kind = mint.JournalError
+		case "cue":
+			kind = mint.JournalEvent
+		case "info":
+			kind = mint.JournalInfo
+		}
+		entries[i] = mint.JournalEntry{At: l.At, Kind: kind, Text: l.Text}
+	}
+	p.Journal(entries, mint.JournalOpts{Back: a.logOff, NarrowW: logNarrowW, ShortH: logShortH})
+}
+
+// soundName shows what a track last played in readable form.
+func soundName(word string) string {
+	switch {
+	case word == "":
+		return ""
+	case strings.HasPrefix(word, "@sp."):
+		return strings.TrimPrefix(word, "@sp.")
+	case strings.HasPrefix(word, "@"):
+		return "sample"
+	}
+	if n, err := strconv.Atoi(word); err == nil && n >= 0 && n < 128 {
+		return fmt.Sprintf("note %s%d", [12]string{"c", "cs", "d", "eb", "e", "f", "fs", "g", "gs", "a", "bb", "b"}[n%12], n/12-1)
+	}
+	return word
+}
+
+// sideLabel is the side box's title and the words beside it.
+func (a *App) sideLabel(v engine.View) (string, string) {
+	return a.sideLabelFor(a.side, v)
+}
+
+// sideLabelFor is the title and line beside it for side pane side.
+func (a *App) sideLabelFor(side sidePane, v engine.View) (string, string) {
+	switch side {
+	case sideLog:
+		return "Log", "Alt+↑↓ scroll · Alt+l tracks"
+	case sideMixer, sideSounds:
+		_, t := toolOf(side)
+		if a.tp.focus && side == sideMixer {
+			info := "" // the strip the keys are on
+			a.withSide(func() { info = a.mixerHint() })
+			return t.title, info + " · Esc back"
+		}
+		if a.tp.focus {
+			return t.title, "has the keys · Esc back"
+		}
+		return t.title, "Alt+c gives it the keys · Alt+r another"
+	}
+	if n := len(v.Tracks); n > 0 {
+		if a.tp.focus {
+			return "Tracks", fmt.Sprintf("%d playing · ↑↓ choose · Esc back", n)
+		}
+		return "Tracks", fmt.Sprintf("%d playing · Alt+c chooses one", n)
+	}
+	return "Tracks", "Alt+c chooses one"
+}
+
+// trackWindow is the first track to show so that sel (-1: none) is in view
+// with rows tracks shown out of n.
+func trackWindow(top, sel, n, rows int) int {
+	if sel >= 0 {
+		if sel < top {
+			top = sel
+		}
+		if sel >= top+rows {
+			top = sel - rows + 1
+		}
+	}
+	return max(0, min(top, n-rows))
+}
+
+// litStyle is how code whose sound has just started is drawn: bold, in
+// the theme's colour for it, with no background.
+func litStyle(th *Theme) style {
+	if th.Lit.bg >= 0 {
+		return style{fg: th.Lit.bg, bg: -1, bold: true}
+	}
+	return style{fg: th.Lit.fg, bg: -1, bold: true}
+}

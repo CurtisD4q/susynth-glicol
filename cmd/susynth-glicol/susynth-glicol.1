@@ -1,0 +1,322 @@
+.\" susynth-glicol(1): `susynth-glicol install` puts this page in man1,
+.\" `susynth-glicol uninstall` takes it away. Kept beside main.go, whose usage
+.\" text says the same in short.
+.TH SUSYNTH-GLICOL 1 "December 2026" "susynth-glicol" "User Commands"
+.SH NAME
+susynth\-glicol \- live\-code music in your terminal, in Glicol
+.SH SYNOPSIS
+.B susynth\-glicol
+.RI [ flags ]
+.RI [ set.glicol ]
+.br
+.B susynth\-glicol
+.I command
+.RI [ flags ]
+.RI [ arguments ]
+.SH DESCRIPTION
+.B susynth\-glicol
+plays music written in Glicol, a language of audio chains: a name, a colon,
+then nodes joined by
+.BR >> ,
+such as
+.BR "bass: saw 55 >> lpf 400.0 1.0 >> mul 0.2" .
+Write chains in its editor, press
+.B Alt+Enter
+and hear them; change one and press it again, and the change is heard from the
+next bar, with every
+.B seq
+still in step.
+.PP
+The code runs in Glicol's own engine (Glicol 0.13.5, written in Rust and compiled
+to WebAssembly) in a sandbox inside the program, with no network and no file
+system: it can only make sound.
+Each chain whose name does not start with
+.B ~
+is a track in the mixer, with its own level, mute, solo, filter and meter, and the
+mix goes on through a master section with a limiter.
+.PP
+Every change is tried first on a second, silent Glicol. Code Glicol cannot read,
+and code that would make Glicol itself fail, is refused with a message in plain
+words, and what was playing carries on.
+.SH COMMANDS
+With no command,
+.B susynth\-glicol
+opens the live editor, with the set named, the last set, or a starter set.
+.TP
+.BI render " set.glicol"
+Render a set to a WAV file, with no sound device: through the mixer and its
+limiter, or with
+.B \-raw
+straight from Glicol's engine.
+.TP
+.BI check " set.glicol"
+Say what Glicol would refuse, and exit 1 if anything.
+.TP
+.BI soak " set.glicol"
+Play a set live for a while, as the editor would, and report how safely: how long
+each block took against the time it had, dropouts, how long Glicol took, and
+whether it failed.
+.TP
+.B samples
+List the sample banks found in the samples folder.
+.B "samples packs"
+lists free sample libraries, and
+.BI "samples install" " NAME"
+downloads one. Glicol plays a bank with
+.BR "sp \\bank" ,
+and its third file with
+.BR "sp \\bank_2" .
+.TP
+.B devices
+List the audio outputs and MIDI devices found.
+.TP
+.BR link " [\fB\-bpm\fR \fIn\fR]"
+Watch the Link session on the network: its peers, tempo and beat.
+.TP
+.BI view " PAGE" "\fR [\fB\-to\fR \fIPID\fR]"
+Show one page of a running susynth\-glicol in this window, to put it on another
+monitor:
+.BR tracks ,
+.B mixer
+or
+.BR log .
+.B Alt+v
+in the editor opens one for you.
+.TP
+.BR install " [\fB\-\-system\fR | \fB\-\-prefix\fR \fIDIR\fR]"
+Put susynth\-glicol on your PATH, in
+.I ~/.local/bin
+(or
+.I /usr/local/bin
+with
+.BR \-\-system ),
+with this page, then compile Glicol's engine for this computer.
+.TP
+.B uninstall
+Take away what
+.B install
+put in place. Your sets, recordings and settings are kept.
+.TP
+.B warm
+Compile Glicol's engine for this computer now, so the first launch starts at once.
+.B install
+does this for you.
+.TP
+.B version
+Print which release this is.
+.SH OPTIONS
+.SS The editor
+.TP
+.BI \-sink " NAME"
+The audio output:
+.BR auto ,
+.BR native ,
+.BR pipewire ,
+.BR pulseaudio ,
+.B alsa
+or
+.B none
+(silent; recording still works).
+.TP
+.BI \-theme " NAME"
+The colour theme:
+.BR default ,
+.B large
+(for a projector) or
+.BR contrast .
+.TP
+.B \-no\-recovery
+Keep no copy of unsaved code to offer back after a crash.
+.SS render
+.TP
+.BI \-o " FILE"
+The WAV file to write (default: the set's name with
+.BR .wav ).
+.TP
+.BI \-seconds " N"
+How long to render (default 30).
+.TP
+.B \-stems
+Also write one WAV for each chain heard
+.RI ( set.CHAIN.wav ),
+lined up with the full mix and under its limiter, so they add up to it.
+.TP
+.B \-raw
+Glicol's own sound, straight from its engine: no mixer and no limiter, so louder
+than full scale is clipped.
+.SS soak
+.TP
+.BI \-seconds " N"
+How long to play (default 60).
+.TP
+.BI \-sink " NAME"
+The output to play through (default
+.BR none :
+silent, with the same timing).
+.TP
+.B \-low
+Render close to what is heard, as the lowlatency output does.
+.TP
+.BI \-buffer " D"
+The lowlatency output's buffer, such as
+.B 20ms
+(default 40ms).
+.TP
+.B \-screen=false
+Do not read the engine as the editor's screen does.
+.TP
+.BI \-edit " D"
+Run the code again this often, as a player does, such as
+.BR 4s .
+.SH THE LANGUAGE
+A set is Glicol code. The short of it:
+.TP
+.B "kick: seq 60 60 60 60 >> bd 0.3"
+A chain that is heard, and so a track: a name, a colon, then nodes joined by
+.BR >> .
+A chain can go on over lines that start with
+.BR >> .
+.TP
+.B "~lfo: sin 0.5 >> mul 0.3"
+A chain whose name starts with
+.B ~
+is not heard by itself: other chains use it, as in
+.BR "mul ~lfo" .
+.TP
+.B "seq 60 _ 67 _"
+One bar of steps: MIDI notes (60 is middle C) and
+.B _
+for a rest.
+.B 60_62
+splits a step in two.
+.B sawsynth ,
+.B squsynth
+and
+.B trisynth
+after it play a note for each step;
+.BR bd ,
+.B sn
+and
+.B hh
+a drum.
+.TP
+.B "// bpm 140"
+The tempo, in a comment on a line of its own: Glicol has no word for it. A set
+without one plays at the tempo in Settings (120 to begin with).
+.TP
+.B "beat: seq 60 _ 60 60 >> sp \\bd_haus"
+A sample for each step:
+.B sp
+plays one of Sonic Pi's samples, which come with the program, or a bank from your
+samples folder.
+.PP
+The Sounds page lists every node and sample, with an example that plays as it is.
+.B pan
+takes a chain, as in
+.B "pan ~p"
+with
+.BR "~p: sig 0.5" ;
+Glicol 0.13.5 fails on
+.B pan
+with a number, so that is refused.
+.SH PLAYING WITH OTHERS
+With Link on (Settings), susynth\-glicol keeps the tempo of Ableton Live, Bitwig,
+Sonic Pi and other Link programs on the network, and the first run waits for the
+session's next bar line, so its bars and theirs begin together.
+.SH KEYS
+.TP
+.BR Alt+Enter " or " ^E
+Run the code. A change is heard from the next bar (Settings: Changes heard).
+.TP
+.B ^G
+Stop. The next run starts from the top of a bar.
+.TP
+.B ^P
+Stop, or run the code again.
+.TP
+.B ^R
+Start or stop recording a WAV.
+.TP
+.BR ^S " and " ^O
+Save or load a set by name.
+.TP
+.BR "Alt+u, Alt+s, Alt+k" " then a number"
+Mute, solo or silence that track.
+.TP
+.BR "Alt+r" " then 0 to 4"
+What is beside the code: Tracks, the Mixer, the log, Sounds, or nothing.
+.TP
+.B Alt+m
+The pages. The Help page has every key.
+.TP
+.B ^Q
+Quit, asking first if there are unsaved changes.
+.SH FILES
+.TP
+.I ~/.local/share/susynth\-glicol/
+Sets (as
+.I .glicol
+files), recordings, and the samples folder: one sub\-folder of
+.I .wav
+files for each bank.
+.TP
+.I ~/.config/susynth\-glicol/
+Settings and learnt MIDI knobs (macOS:
+.IR "~/Library/Application Support/susynth\-glicol/" ).
+.TP
+.I ~/.cache/susynth\-glicol/glicol/
+Glicol's engine compiled for this computer (macOS:
+.IR ~/Library/Caches/susynth\-glicol/glicol/ ).
+Deleting it is safe: it is made again.
+.SH ENVIRONMENT
+.TP
+.B SUSYNTH_DATA
+The folder for sets, recordings and samples.
+.TP
+.B SUSYNTH_CONFIG
+The folder for settings.
+.TP
+.B SUSYNTH_CACHE
+The folder for the compiled engine.
+.TP
+.BR XDG_DATA_HOME ", " XDG_CONFIG_HOME ", " XDG_CACHE_HOME
+Where those folders go when
+.BR SUSYNTH_DATA ,
+.B SUSYNTH_CONFIG
+or
+.B SUSYNTH_CACHE
+is not set.
+.SH EXIT STATUS
+0 when the command did what was asked, 1 when it could not or found errors
+.RB ( check ,
+.BR soak ),
+2 when it was given the wrong arguments.
+.SH EXAMPLES
+Play a set, then change it while it plays:
+.PP
+.RS
+.nf
+susynth\-glicol examples/first.glicol
+.fi
+.RE
+.PP
+Render a minute, with a WAV for each chain:
+.PP
+.RS
+.nf
+susynth\-glicol render \-stems \-seconds 60 set.glicol
+.fi
+.RE
+.PP
+Check a set before a gig, then play it for ten minutes, running it again every
+few seconds:
+.PP
+.RS
+.nf
+susynth\-glicol check set.glicol
+susynth\-glicol soak \-seconds 600 \-edit 4s set.glicol
+.fi
+.RE
+.SH SEE ALSO
+.BR susynth (1),
+the Glicol language: https://glicol.org

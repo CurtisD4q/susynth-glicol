@@ -1,0 +1,32 @@
+  settings  saved automatically
+  ▸ Theme                                                                                   ‹ default-dark ›
+    Audio output                                                                                       ‹ — ›
+    Output delay                                                                               ‹ no output ›
+    Low-latency buffer                                                                   ‹ 40 ms (default) ›
+    Real-time priority                                                                   ‹ not playing yet ›
+    Tempo (BPM)                                                                                       ‹ 60 ›
+    Link                                                                                             ‹ off ›
+    Link start/stop                                                                                  ‹ off ›
+    Link bar length                                                                              ‹ 4 beats ›
+    Link offset                                                                                    ‹ +0 ms ›
+    Changes heard                                                                               ‹ next bar ›
+    MIDI output                                                                                      ‹ off ›
+    MIDI clock                                                                                       ‹ off ›
+    MIDI input                                                                                       ‹ off ›
+    MIDI learn                                                                            ‹ nothing learnt ›
+    Samples                                                                             ‹ 0 banks, 0 files ›
+    Reopen last set                                                                                  ‹ off ›
+    Screen refresh                                                                                  ‹ 0 Hz ›
+    Play page                                                                            ‹ code and a tool ›
+    Viewer terminal                                                                     ‹ auto: none found ›
+
+
+
+
+
+
+
+  default-dark, large (projector), contrast (washed-out projectors), or a shared theme: nord, gruvbox,
+  catppuccin, tokyo-night…
+  settings  night-drive •  ▶ 60 bpm  bar 1 ●○○○  rec off                                            no audio
+

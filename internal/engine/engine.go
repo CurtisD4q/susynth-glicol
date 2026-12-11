@@ -1,0 +1,1565 @@
+// Package engine is the audio core. The sample counter is the master clock.
+// Code running in the Ruby sandbox decides what plays and when; it sends
+// timed hits ahead of time, and the engine starts each one on the exact
+// sample it is due. Everything else (UI, recording, MIDI clock) follows from
+// the same counter.
+package engine
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"math"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/susynth/susynth-glicol/internal/fpu"
+	"github.com/susynth/susynth-glicol/internal/journal"
+	"github.com/susynth/susynth-glicol/internal/rt"
+	"github.com/susynth/susynth-glicol/internal/synth"
+)
+
+const (
+	// SampleRate is fixed so recordings and offline renders are reproducible.
+	SampleRate = 48000
+	// BeatsPerCycle is the bar length used by the display and MIDI clock.
+	BeatsPerCycle = 4
+	// StepCells is the width of the step display (one bar).
+	StepCells = 16
+
+	tickEvery = 10 * time.Millisecond
+	lookAhead = 100 * time.Millisecond
+	maxVoices = 128
+)
+
+// Hit is one note or sample to start at an exact sample.
+type Hit struct {
+	At     int64 // absolute sample
+	Track  string
+	Word   string
+	Params synth.Params
+	Gate   int // frames a tone is held before its release
+	Label  byte
+	Line   int // source line, for the editor
+	Run    int // the run that made the code, for the editor
+
+	// Node is the Ruby node the sound belongs to (0: none). A hit with Ctl
+	// set starts nothing: it changes the playing sounds of that node.
+	Node     int64
+	Ctl      *synth.Control
+	Raw      []byte       // a raw MIDI message for the outputs; it makes no sound
+	Slides   *[5]float64  // note, amp, pan, cutoff, rate slide times (seconds)
+	Mix      MixerSet     // a change to the master mixer; it makes no sound
+	Bus      int64        // the effect unit the sound is written to (0: its track)
+	Sends    []synth.Send // shares of the sound that also go to buses
+	Layers   []Hit        // more hits that belong to this one (an SFZ note's other samples); the sequencer schedules them
+	Unit     *UnitOp      // a change to the effect units; it makes no sound
+	OSC      *OSCSend     // an OSC message for the outputs; it makes no sound
+	TrackCtl *TrackCtl    // a change to a track's level, filter or mute, from code
+
+	// made ahead of time by Schedule, off the render thread (prepare.go)
+	voice   *Voice
+	proc    synth.FX
+	procBPM float64
+}
+
+// TrackCtl is a change code makes to a track's controls (track_level,
+// track_filter, track_mute), as the live keys do.
+type TrackCtl struct {
+	Name  string // the track: a live_loop or thread name
+	Op    string // "level", "filter" or "mute"
+	Value float64
+}
+
+// OSCSend is an OSC message that code sends (osc "/path", …), for To.
+type OSCSend struct {
+	To   string // host:port
+	Data []byte
+}
+
+type stamp struct {
+	at    int64
+	label byte
+}
+
+type track struct {
+	id         int
+	name       string
+	span       RollSpan             // what it has played, for a piano roll that stays put (rollspan.go)
+	touch      map[string]rollTouch // where each row\'s last note reaches, for RollNote.Alt
+	loop       bool
+	refs       int
+	mute, solo bool
+	level      float64
+	hist       []stamp
+	lastHit    int64
+	ended      int64
+	src        string
+	fstep      int // low-pass filter step, 0 = open
+	filter     trackFilter
+	gain       float32 // gain applied at the end of the last block
+	gainSet    bool    // gain has been applied at least once
+	meter      meter   // its level, for the mixer page (meter.go)
+	mbuf       []float32
+	kbuf       []float32 // its sound for effects that listen to it (sidechain)
+	kbufAt     int64     // the block kbuf holds
+}
+
+// gainSlew is the most a track's gain moves per sample: a full 0 to 1 change
+// (mute, unmute, solo) takes 10 ms, so it never clicks.
+const gainSlew = float32(1) / (SampleRate / 100)
+
+// ramp is the gain i+1 samples after cur, moving toward target at gainSlew.
+func ramp(cur, target float32, i int) float32 {
+	d := float32(i+1) * gainSlew
+	if target > cur {
+		return min(cur+d, target)
+	}
+	return max(cur-d, target)
+}
+
+// Engine renders audio. All methods are safe for concurrent use.
+type Engine struct {
+	mu sync.Mutex
+
+	bpm        float64
+	playing    bool
+	anchorS    int64   // sample where anchorBeat was measured
+	anchorBeat float64 // beats since play at anchorS
+	queue      []Hit
+	tracks     map[string]*track
+	roll       []RollNote // recent notes for the piano roll
+	voices     []*Voice
+	seedCtr    uint32
+
+	samples  int64   // frames rendered so far
+	lead     int64   // frames rendered but not yet audible (for the playhead)
+	sinkLate int64   // frames the output takes to play what it is given (SetSinkLatency)
+	clicks   []int64 // the tap test's clicks still to play (Clicks)
+	// heardFrom, when the output can say what has been heard (SetHeardFrom):
+	// sinkMiss is how much later than its guess it really plays, in frames
+	heardFrom func() (int64, time.Time, bool)
+	// pulledFrom, when the device pulls from the output (SetPulledFrom)
+	pulledFrom func() (frames, short int64, at time.Time, ok bool)
+	byComputer bool // keep the computer's clock all the same (KeepComputerClock)
+	sinkGuess  int64
+	sinkMiss   int64
+	missKnown  bool
+
+	stat statState // what it measures about itself (stats.go)
+
+	// the block's work shared out over the cores (pool.go)
+	rtNow             bool        // the render is at real-time priority: so are its helpers
+	live              bool        // Run is rendering to a device
+	offline           atomic.Bool // RenderOffline is rendering: effects may take their time (fxOptions)
+	share             Share
+	renderN           int
+	vbufs             [][]float32 // each voice's sound for the block
+	vlen              []int
+	voiceJob, unitJob job
+	renderVoiceFn     func(int)
+	unitFn            func(int)
+	levelUnits        []*fxUnit // effects at one depth made on the cores
+	levelHere         []*fxUnit // and those made on the render's own thread
+	unitLate          bool      // delay compensation holds sound back this block
+	prep              prepSeeds // numbers the voices made ahead of time (prepare.go)
+	hushed            bool
+	underruns         int
+	dropCause         DropCause     // why the last dropout happened
+	tickWork          time.Duration // render time since Run last looked
+
+	rec *WavWriter
+
+	// effects
+	units   []*fxUnit // with_fx effects, oldest first (fxunit.go)
+	unitIdx map[int64]*fxUnit
+	mixer   mixerState
+
+	// outputs
+	outputs        []Output
+	internal       bool
+	lowLatency     bool          // Run renders close to what is heard (SetLowLatency)
+	lowAheadBy     time.Duration // how close, with lowLatency (SetLowLatencyBuffer)
+	lowAheadSet    time.Duration // or this, set outright (SetLowLatencyAhead)
+	pdcIn          int           // how late the mix is, with effects that are late (pdc.go)
+	pdcMaster      pdcDelay      // on the sound that goes straight to the master
+	wallBegin      time.Time
+	samplesAtBegin int64
+	startPending   bool
+	outputDelay    time.Duration
+	lastClock      int64
+
+	// live controls (live.go)
+	muteNew  bool
+	fadeFrom int64
+	fadeLen  int64
+	fadeDone bool
+	lit      []litHit
+
+	journal *journal.Journal // live moves, when set (journal.go)
+
+	// live input (input.go)
+	input      InputFeed
+	chains     ChainFeed // Glicol's chains, as sound (chains.go)
+	chainNames []string  // the chains of the last block
+	inBlock    []float32
+
+	// stems (stems.go)
+
+	only   string          // when set, only this track is heard
+	played []string        // tracks that have played a sound, in order
+	seen   map[string]bool // the same, to look up
+}
+
+// Voice aliases synth.Voice so engine callers need one import.
+type Voice = synth.Voice
+
+// New returns a stopped engine at 60 BPM, Sonic Pi's default.
+func New() *Engine {
+	return &Engine{bpm: 60, tracks: map[string]*track{}, internal: true,
+		mixer: newMixerState(), lastClock: -1}
+}
+
+// beatAt is the number of beats since play started at sample s.
+func (e *Engine) beatAt(s int64) float64 {
+	return e.anchorBeat + float64(s-e.anchorS)/SampleRate*e.bpm/60
+}
+
+// sampleAtBeat is the inverse of beatAt.
+func (e *Engine) sampleAtBeat(b float64) int64 {
+	return e.anchorS + int64(math.Round((b-e.anchorBeat)*60/e.bpm*SampleRate))
+}
+
+// auditionTrack is the pseudo-track for one-shot previews from the Sounds page.
+const auditionTrack = -1
+
+// Audition plays one sound immediately, even while stopped.
+func (e *Engine) Audition(word string, p synth.Params, gate int) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.seedCtr++
+	if p.Gain == 0 {
+		p.Gain = 1
+	}
+	if gate <= 0 {
+		gate = SampleRate / 4
+	}
+	v, err := synth.New(word, SampleRate, 0, gate, p, e.seedCtr)
+	if err != nil {
+		return err
+	}
+	v.Track = auditionTrack
+	e.voices = append(e.voices, v)
+	return nil
+}
+
+// Now is the engine clock in seconds: everything before it has been rendered.
+func (e *Engine) Now() float64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return float64(e.samples) / SampleRate
+}
+
+// NextBar is the engine time, in seconds, of the next bar line that is at
+// least minAhead seconds after Now. A stopped transport has not started a
+// bar yet (Play puts one at Now), so NextBar returns Now.
+func (e *Engine) NextBar(minAhead float64) float64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := float64(e.samples) / SampleRate
+	if !e.playing || e.bpm <= 0 {
+		return now
+	}
+	if minAhead < 0 {
+		minAhead = 0
+	}
+	beat := e.beatAt(e.samples)
+	bar := float64(BeatsPerCycle)
+	n := math.Floor(beat/bar) + 1
+	for step := 0; step < 8; step++ {
+		t := float64(e.sampleAtBeat((n+float64(step))*bar)) / SampleRate
+		if t >= now+minAhead {
+			return t
+		}
+	}
+	return now + bar*60/e.bpm
+}
+
+// Playing reports whether the transport is running.
+func (e *Engine) Playing() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.playing
+}
+
+// Play starts the transport: the bar counter begins at the next rendered sample.
+func (e *Engine) Play() { e.PlayThen(nil) }
+
+// PlayThen starts the transport and, before another sample is rendered,
+// calls then (when the transport was stopped): what then starts begins on
+// the bar's first sample. then is called with the engine locked and must
+// not call the engine.
+func (e *Engine) PlayThen(then func()) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.playing {
+		return
+	}
+	if then != nil {
+		defer then()
+	}
+	e.playing = true
+	e.hushed = false
+	e.startPending = true
+	e.anchorS, e.anchorBeat = e.samples, 0
+	e.lastClock = -1
+}
+
+// Stop halts the transport, drops scheduled hits and fades out voices.
+func (e *Engine) Stop() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stopLocked()
+}
+
+func (e *Engine) stopLocked() {
+	e.playing = false
+	e.queue = nil
+	e.tracks = map[string]*track{}
+	e.roll = nil
+	e.lit = nil
+	e.fadeLen = 0
+	e.killUnits("")
+	for _, v := range e.voices {
+		v.Kill()
+	}
+	if len(e.outputs) > 0 {
+		e.emit(Event{Kind: KindStop, At: time.Now()})
+		e.emit(Event{Kind: KindPanic, At: time.Now()})
+	}
+}
+
+// Hush is Stop that also shows HUSH on the transport bar.
+func (e *Engine) Hush() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.stopLocked()
+	e.hushed = true
+}
+
+// SetBPM changes the display tempo (bars, MIDI clock), keeping the bar
+// counter continuous. Note timing comes from the code, not from this.
+func (e *Engine) SetBPM(b float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	b = math.Max(10, math.Min(600, b))
+	beat := e.beatAt(e.samples)
+	e.anchorS, e.anchorBeat = e.samples, beat
+	e.bpm = b
+}
+
+// BPM returns the display tempo.
+func (e *Engine) BPM() float64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.bpm
+}
+
+// Schedule queues hits. Hits already in the past play at once.
+func (e *Engine) Schedule(hs ...Hit) {
+	if len(hs) == 0 {
+		return
+	}
+	hs = e.prepare(hs)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := range hs {
+		e.noteMargin(hs[i].At)
+	}
+	// The render waits for this lock, so the queue is kept in order as
+	// cheaply as can be: hits nearly always come later than all that are
+	// waiting, and go on the end; one that does not is put in its place
+	// (after any at the same moment, as a stable sort would leave it).
+	for _, h := range hs {
+		if n := len(e.queue); n == 0 || e.queue[n-1].At <= h.At {
+			e.queue = append(e.queue, h)
+			continue
+		}
+		i := sort.Search(len(e.queue), func(i int) bool { return e.queue[i].At > h.At })
+		e.queue = slices.Insert(e.queue, i, h)
+	}
+}
+
+// track returns (creating) the track for a thread name. Tracks get a number
+// (for Alt+u / Alt+k) only once they are worth showing: a live_loop, or a
+// thread that played something. One-off runs that only define loops stay hidden.
+func (e *Engine) track(name string) *track {
+	t, ok := e.tracks[name]
+	if !ok {
+		t = &track{name: name, level: 1, lastHit: -1, ended: -1}
+		e.tracks[name] = t
+	}
+	return t
+}
+
+func (e *Engine) number(t *track) {
+	if t.id > 0 {
+		return
+	}
+	used := map[int]bool{}
+	for _, o := range e.tracks {
+		used[o.id] = true
+	}
+	id := 1
+	for used[id] {
+		id++
+	}
+	t.id = id
+}
+
+// ThreadStarted records that a live_loop or thread with this name is running.
+func (e *Engine) ThreadStarted(name string, loop bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.threadStarted(name, loop)
+}
+
+func (e *Engine) threadStarted(name string, loop bool) {
+	if old, ok := e.tracks[name]; e.muteNew && (!ok || old.refs == 0) {
+		e.track(name).mute = true
+	}
+	t := e.track(name)
+	t.refs++
+	t.loop = t.loop || loop
+	if t.loop {
+		e.number(t)
+	}
+}
+
+// ThreadEnded records that one thread with this name finished.
+func (e *Engine) ThreadEnded(name string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.threadEnded(name)
+}
+
+func (e *Engine) threadEnded(name string) {
+	if t, ok := e.tracks[name]; ok {
+		if t.refs--; t.refs <= 0 {
+			t.refs = 0
+			t.ended = e.samples
+			if t.loop { // a stopped loop's queued notes go too
+				q := e.queue[:0]
+				for _, h := range e.queue {
+					if h.Track != name {
+						q = append(q, h)
+					}
+				}
+				e.queue = q
+			}
+		}
+	}
+}
+
+func (e *Engine) trackByID(id int) *track {
+	if id <= 0 {
+		return nil
+	}
+	for _, t := range e.tracks {
+		if t.id == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// ToggleMute flips mute on a track; reports whether the track exists.
+func (e *Engine) ToggleMute(id int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t := e.trackByID(id)
+	if t != nil {
+		t.mute = !t.mute
+		e.note(journalTrack(t.name), "mute", onOff(t.mute))
+	}
+	return t != nil
+}
+
+// SetSolo solos one track (id 0 clears all solos). Reports success.
+func (e *Engine) SetSolo(id int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if id == 0 {
+		for _, t := range e.tracks {
+			t.solo = false
+		}
+		e.note(journalMaster, "solo", "off")
+		return true
+	}
+	t := e.trackByID(id)
+	if t != nil {
+		t.solo = !t.solo
+		e.note(journalTrack(t.name), "solo", onOff(t.solo))
+	}
+	return t != nil
+}
+
+// TrackName is the thread name shown at a track number.
+func (e *Engine) TrackName(id int) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t := e.trackByID(id)
+	if t == nil {
+		return "", false
+	}
+	return t.name, true
+}
+
+// SilenceTrack drops a track's queued hits and fades notes it is already playing.
+func (e *Engine) SilenceTrack(name string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, ok := e.tracks[name]
+	if !ok {
+		return false
+	}
+	q := e.queue[:0]
+	for _, h := range e.queue {
+		if h.Track != name {
+			q = append(q, h)
+		}
+	}
+	e.queue = q
+	e.killUnits(name)
+	e.note(journalTrack(name), "stop")
+	if t.id > 0 {
+		for _, v := range e.voices {
+			if v.Track == t.id {
+				v.Kill()
+			}
+		}
+	}
+	return true
+}
+
+// AdjustLevel nudges a track's level by delta (clamped 0..1.5).
+func (e *Engine) AdjustLevel(id int, delta float64) (float64, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t := e.trackByID(id)
+	if t == nil {
+		return 0, false
+	}
+	t.level = math.Max(0, math.Min(1.5, math.Round((t.level+delta)*100)/100))
+	e.note(journalTrack(t.name), "level", num(t.level))
+	return t.level, true
+}
+
+// StartRecording begins streaming the master output to path.
+func (e *Engine) StartRecording(path string) error {
+	w, err := NewWavWriter(path, SampleRate)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rec != nil {
+		e.rec.Close()
+	}
+	e.rec = w
+	return nil
+}
+
+// StopRecording finalises the WAV and returns the recorded duration.
+func (e *Engine) StopRecording() (time.Duration, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rec == nil {
+		return 0, nil
+	}
+	d := time.Duration(e.rec.Frames()) * time.Second / SampleRate
+	err := e.rec.Close()
+	e.rec = nil
+	return d, err
+}
+
+// The master stage (mixer.go) ends in a look-ahead limiter (limiter.go).
+// Output is float, full scale ±1.
+const (
+	masterScale = 28800                        // mix 1.0 is this many 16-bit steps
+	outScale    = float32(masterScale) / 32768 // mix 1.0 in full-scale float
+)
+
+// Render produces n stereo frames, interleaved float32 at full scale ±1.
+func (e *Engine) Render(n int) []float32 {
+	return e.renderInto(make([]float32, n*2))
+}
+
+// renderInto is Render into mix, which it clears first (n is len(mix)/2).
+// The audio loops use one buffer over and over: every sink copies a block
+// before Render runs again, and the audio thread then allocates nothing
+// for its own blocks.
+func (e *Engine) renderInto(mix []float32) []float32 {
+	asked := time.Now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	began, cpu := time.Now(), rt.ThreadCPU()
+	n := len(mix) / 2
+	defer func() {
+		took := time.Since(began)
+		e.noteRender(n, began.Sub(asked), took)
+		if c := rt.ThreadCPU(); cpu > 0 && c > 0 && took-(c-cpu) > e.stat.stallMax {
+			e.stat.stallMax = took - (c - cpu)
+		}
+	}()
+	clear(mix)
+	e.startHits(n)
+	if d := time.Since(began); d > e.stat.setupMax {
+		e.stat.setupMax = d
+	}
+	e.startClicks(n)
+	e.clock(n)
+	e.mixVoices(mix, n)
+	e.runUnits(mix, n)
+	e.mixer.process(mix)
+	out := mix
+	for i, v := range mix {
+		out[i] = v * outScale
+	}
+	e.samples += int64(n)
+	if e.rec != nil {
+		if err := e.rec.Write(out); err != nil {
+			e.rec.Close()
+			e.rec = nil
+		}
+	}
+	e.prune()
+	return out
+}
+
+func (e *Engine) anySolo() bool {
+	for _, t := range e.tracks {
+		if t.solo {
+			return true
+		}
+	}
+	return false
+}
+
+func audible(t *track, anySolo bool) bool { return !t.mute && (!anySolo || t.solo) }
+
+// startHits turns queued hits due in this block into voices.
+func (e *Engine) startHits(n int) {
+	end := e.samples + int64(n)
+	k := 0
+	for k < len(e.queue) && e.queue[k].At < end {
+		k++
+	}
+	if k == 0 {
+		return
+	}
+	// the due hits are taken off the front where they lie (no copy of all
+	// that wait), and cleared when started so what they hold can be freed
+	due := e.queue[:k]
+	e.queue = e.queue[k:]
+	defer clear(due)
+	solo := e.anySolo()
+	for _, h := range due {
+		e.noteHit(h.At)
+		if h.Raw != nil {
+			if len(e.outputs) > 0 {
+				if at := e.wallAt(h.At); !at.IsZero() {
+					e.emit(Event{Kind: KindRaw, At: at, Data: h.Raw})
+				}
+			}
+			continue
+		}
+		if h.Unit != nil {
+			e.unitOp(h)
+			continue
+		}
+		if h.TrackCtl != nil {
+			e.trackCtl(*h.TrackCtl)
+			continue
+		}
+		if h.OSC != nil {
+			if len(e.outputs) > 0 {
+				if at := e.wallAt(h.At); !at.IsZero() {
+					e.emit(Event{Kind: KindOSC, At: at, Data: h.OSC.Data, To: h.OSC.To})
+				}
+			}
+			continue
+		}
+		if h.Mix != nil {
+			e.mixer.set = e.mixer.set.Apply(h.Mix)
+			continue
+		}
+		if h.Ctl != nil {
+			off := int(h.At - e.samples)
+			for _, v := range e.voices {
+				if v.ID == h.Node && h.Node != 0 {
+					v.Control(*h.Ctl, off)
+				}
+			}
+			continue
+		}
+		t := e.track(h.Track)
+		e.number(t)
+		e.notePlayed(t.name)
+		t.hist = append(t.hist, stamp{h.At, h.Label})
+		t.lastHit = h.At
+		t.src = h.Word
+		if rn := rollNote(h, t); !rn.rest() {
+			if t.touch == nil {
+				t.touch = map[string]rollTouch{}
+			}
+			rn.shade(t.touch, 60/e.bpm*SampleRate)
+			e.roll = append(e.roll, rn)
+			t.span.Add(rn)
+		}
+		if !audible(t, solo) {
+			continue
+		}
+		if h.Line > 0 && !isOld(t.name) {
+			e.lit = append(e.lit, litHit{at: h.At, line: h.Line, run: h.Run})
+		}
+		off := h.At - e.samples
+		if off < 0 {
+			off = 0
+		}
+		if len(e.outputs) > 0 {
+			if at := e.wallAt(e.samples + off); !at.IsZero() {
+				e.emit(Event{Kind: KindNote, At: at, Track: t.id, Word: h.Word, Params: h.Params,
+					Dur: time.Duration(h.Gate) * time.Second / SampleRate, BPM: e.bpm})
+			}
+		}
+		if !e.internal {
+			continue
+		}
+		v := h.voice
+		if v != nil {
+			v.SetDelay(int(off))
+		} else { // not made ahead (a plug-in's note it could not play, say)
+			e.seedCtr++
+			var err error
+			if v, err = synth.New(h.Word, SampleRate, int(off), h.Gate, h.Params, e.seedCtr); err != nil {
+				continue
+			}
+		}
+		v.Track = t.id
+		v.ID = h.Node
+		v.Bus = h.Bus
+		v.Sends = h.Sends
+		if h.Slides != nil {
+			sl := h.Slides
+			v.SetSlides(sl[0], sl[1], sl[2], sl[3], sl[4])
+		}
+		e.voices = append(e.voices, v)
+	}
+	if over := len(e.voices) - maxVoices; over > 0 {
+		for _, v := range e.voices[:over] {
+			v.Kill()
+		}
+	}
+}
+
+// clock sends MIDI clock (24 per beat) and a start on the first bar line.
+func (e *Engine) clock(n int) {
+	if !e.playing || len(e.outputs) == 0 || e.wallBegin.IsZero() {
+		return
+	}
+	a, b := e.beatAt(e.samples)*24, e.beatAt(e.samples+int64(n))*24
+	for k := int64(math.Ceil(a)); float64(k) < b; k++ {
+		if k <= e.lastClock {
+			continue
+		}
+		e.lastClock = k
+		abs := e.sampleAtBeat(float64(k) / 24)
+		if e.startPending && k%(24*BeatsPerCycle) == 0 {
+			e.startPending = false
+			e.emit(Event{Kind: KindStart, At: e.wallAt(abs)})
+		}
+		e.emit(Event{Kind: KindClock, At: e.wallAt(abs), BPM: e.bpm})
+	}
+}
+
+// mixVoices mixes every voice into mix (or the unit bus it plays into).
+// ShareWork says whether renders share their work over the processor
+// cores (pool.go): ShareAuto decides by the render and the machine.
+func (e *Engine) ShareWork(s Share) {
+	e.mu.Lock()
+	e.share = s
+	e.mu.Unlock()
+}
+
+// sharing says whether this block's work is shared out.
+func (e *Engine) sharing() bool {
+	workPool.start()
+	switch {
+	case workPool.workers == 0 || e.share == ShareNever:
+		return false
+	case e.share == ShareAlways || !e.live:
+		return true
+	}
+	return workPool.workers+1 >= liveCores
+}
+
+// renderVoice makes voice i's sound for the block into its own buffer, and
+// notes how much it made (a voice that ends part-way makes less).
+func (e *Engine) renderVoice(i int) {
+	n, v := e.renderN, e.voices[i]
+	if cap(e.vbufs[i]) < 2*n {
+		e.vbufs[i] = make([]float32, 2*n)
+	}
+	b := e.vbufs[i][:2*n]
+	k := 0
+	for ; k < n && !v.Done(); k++ {
+		b[k*2], b[k*2+1] = v.Next()
+	}
+	e.vlen[i] = k
+}
+
+func (e *Engine) mixVoices(mix []float32, n int) {
+	chainNames, chainBufs := e.takeChains(n)
+	solo := e.anySolo()
+	type gainRamp struct{ from, to float32 }
+	gains := map[int]gainRamp{auditionTrack: {1, 1}}
+	metered := map[int][]float32{} // each track's own sound, to measure
+	filtered := map[int]*track{}
+	end := e.samples + int64(n)
+	for _, t := range e.tracks {
+		if t.id <= 0 {
+			continue
+		}
+		// A muted track keeps playing at zero gain, so it rejoins mid-note;
+		// the gain glides to its target instead of jumping, so it never clicks.
+		var to float32
+		if audible(t, solo) && (e.only == "" || t.name == e.only) {
+			to = float32(t.level) * e.deckGain(t, end)
+		}
+		if !t.gainSet {
+			t.gain, t.gainSet = to, true
+		}
+		gains[t.id] = gainRamp{t.gain, to}
+		t.gain = ramp(t.gain, to, n-1)
+		metered[t.id] = t.meterBuf(n)
+		if t.filter.active(t.fstep) {
+			t.filter.bufs(n)
+			filtered[t.id] = t
+		}
+	}
+	// loops an effect listens to (sidechain:) are also kept as they play,
+	// before mute, solo and the stem being rendered: a muted kick still ducks
+	keyed := e.keyedTracks(n)
+	in := e.takeInput(n)
+	for _, v := range e.voices {
+		if v.WantsInput() {
+			v.SetInput(in)
+		}
+	}
+	// Each voice's sound is made on whichever core is free, into a buffer
+	// of its own, while this thread waits for the plug-ins' blocks (their
+	// helpers make them on other cores meanwhile). The sounds are then
+	// added up in the order of the voices, as they always were.
+	if len(e.vbufs) < len(e.voices) {
+		e.vbufs = append(e.vbufs, make([][]float32, len(e.voices)-len(e.vbufs))...)
+		e.vlen = make([]int, len(e.vbufs))
+	}
+	e.renderN = n
+	e.voiceJob.shared = e.sharing()
+	if e.renderVoiceFn == nil {
+		e.renderVoiceFn = e.renderVoice
+	}
+	workPool.share(&e.voiceJob, len(e.voices), e.rtNow, nil, e.renderVoiceFn)
+	live := e.voices[:0]
+	for vi, v := range e.voices {
+		vb, made := e.vbufs[vi], e.vlen[vi]
+		gr, ok := gains[v.Track]
+		if !ok { // its track is gone (Stop): hold the gain while Kill fades it
+			gr = gainRamp{v.Gain, v.Gain}
+		}
+		dry := mix
+		if t := filtered[v.Track]; t != nil {
+			dry = t.filter.buf
+		}
+		if u := e.unitFor(v.Bus); u != nil { // inside with_fx: the unit's bus
+			dry = u.buf(n)
+		}
+		mb := metered[v.Track]
+		sends := e.sendBufs(v.Sends, n)
+		kb := keyed[v.Track]
+		for i := 0; i < made; i++ {
+			g := gr.to
+			if gr.from != gr.to {
+				g = ramp(gr.from, gr.to, i)
+			}
+			l, r := vb[i*2], vb[i*2+1]
+			if kb.buf != nil {
+				kb.buf[i*2] += l * kb.level
+				kb.buf[i*2+1] += r * kb.level
+			}
+			l, r = l*g*0.8, r*g*0.8
+			dry[i*2] += l
+			dry[i*2+1] += r
+			for _, s := range sends {
+				s.buf[i*2] += l * s.level
+				s.buf[i*2+1] += r * s.level
+			}
+			if mb != nil {
+				mb[i*2] += l
+				mb[i*2+1] += r
+			}
+		}
+		v.Gain = ramp(gr.from, gr.to, n-1)
+		if !v.Done() {
+			live = append(live, v)
+		}
+	}
+	e.voices = live
+	for c, name := range chainNames {
+		out, t := chainBufs[c], e.tracks[name]
+		if t == nil || len(out) < 2*n {
+			continue
+		}
+		gr := gains[t.id]
+		mb := metered[t.id]
+		dry := mix
+		if filtered[t.id] != nil {
+			dry = t.filter.buf
+		}
+		if kb := keyed[t.id]; kb.buf != nil {
+			for i := 0; i < 2*n; i++ {
+				kb.buf[i] += out[i] * chainScale * kb.level
+			}
+		}
+		for i := 0; i < n; i++ {
+			g := gr.to
+			if gr.from != gr.to {
+				g = ramp(gr.from, gr.to, i)
+			}
+			g *= chainScale
+			l, r := out[i*2]*g, out[i*2+1]*g
+			dry[i*2] += l
+			dry[i*2+1] += r
+			if mb != nil {
+				mb[i*2] += l
+				mb[i*2+1] += r
+			}
+		}
+	}
+	for _, t := range e.tracks {
+		if mb := metered[t.id]; mb != nil {
+			t.meter.block(mb, n)
+		}
+	}
+	for _, t := range filtered {
+		t.filter.run(FilterHz(t.fstep), mix, n)
+	}
+}
+
+// barSamples is one bar at the current tempo.
+func (e *Engine) barSamples() int64 {
+	return int64(float64(BeatsPerCycle) * 60 / e.bpm * SampleRate)
+}
+
+// prune drops old step history and finished tracks that have gone quiet.
+func (e *Engine) prune() {
+	keep := e.samples - 3*e.barSamples()
+	if len(e.lit) > 0 {
+		i := 0
+		for i < len(e.lit) && (e.lit[i].at < e.samples-litKeep || len(e.lit)-i > 2000) {
+			i++
+		}
+		if i > 0 {
+			e.lit = append(e.lit[:0:0], e.lit[i:]...)
+		}
+	}
+	if e.fadeLen > 0 && e.fadeDone {
+		old := false
+		for _, t := range e.tracks {
+			old = old || isOld(t.name)
+		}
+		if !old {
+			e.fadeLen, e.fadeDone = 0, false
+		}
+	}
+	if len(e.roll) > 0 {
+		i := 0
+		for i < len(e.roll) && (e.roll[i].End < e.samples-rollKeep*SampleRate || len(e.roll)-i > 4000) {
+			i++
+		}
+		if i > 0 {
+			e.roll = append(e.roll[:0:0], e.roll[i:]...)
+		}
+	}
+	for name, t := range e.tracks {
+		i := 0
+		for i < len(t.hist) && t.hist[i].at < keep {
+			i++
+		}
+		t.hist = t.hist[i:]
+		if t.refs == 0 && t.ended >= 0 && e.samples-max(t.ended, t.lastHit) > e.barSamples() && !e.sounding(t.id) {
+			delete(e.tracks, name)
+		}
+	}
+}
+
+// sounding reports whether any voice of track id is still playing: its track
+// must stay, or the notes would lose their gain and stop dead.
+func (e *Engine) sounding(id int) bool {
+	if id <= 0 {
+		return false
+	}
+	for _, v := range e.voices {
+		if v.Track == id {
+			return true
+		}
+	}
+	return false
+}
+
+// StepCell is one cell of the step display.
+type StepCell struct {
+	On    bool
+	Label byte
+}
+
+// TrackView is what the UI shows for one track (a live_loop or thread).
+type TrackView struct {
+	ID    int
+	Name  string
+	Loop  bool
+	Src   string // the last sound it played
+	Mute  bool
+	Solo  bool
+	Level float64
+	Meter Meter    // what it is sending to the mix
+	FX    []string // the with_fx effects it plays through, outermost first
+	Old   bool     // part of the old set after a mix (Name starts with OldPrefix)
+	Fade  float64  // the old set's fade level now, 1 = full
+	LPF   float64  // the track filter's cutoff in Hz, 0 = open
+	Steps [StepCells]StepCell
+}
+
+// View is a snapshot of the engine for the UI.
+type View struct {
+	Master Meter // the output, after the master mixer
+	// LimiterGain is the least gain the limiter has applied lately: 1 when
+	// it is not working, 0.5 when it is holding the mix down by 6 dB.
+	LimiterGain float64
+	Playing     bool
+	BPM         float64
+	Cycle       int64 // bar number from 0
+	Beat        int   // 1..4
+	Phase       float64
+	Tracks      []TrackView
+	Recording   bool
+	RecTime     time.Duration
+	Hushed      bool
+	Pending     int
+	Voices      int
+	Underruns   int
+	DropCause   DropCause // why the last of them happened
+}
+
+// Snapshot captures the display state, offset by the output latency so the
+// playhead matches what is audible, not what has merely been rendered.
+func (e *Engine) Snapshot() View {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	v := View{Playing: e.playing, BPM: e.bpm, Hushed: e.hushed, Voices: len(e.voices), Underruns: e.underruns, DropCause: e.dropCause,
+		Master: e.mixer.meter.view(), LimiterGain: e.mixer.heldGain}
+	if v.LimiterGain == 0 { // nothing has been mixed yet
+		v.LimiterGain = 1
+	}
+	if e.rec != nil {
+		v.Recording = true
+		v.RecTime = time.Duration(e.rec.Frames()) * time.Second / SampleRate
+	}
+	heard := e.heardNow()
+	beat := e.beatAt(heard)
+	if !e.playing || beat < 0 {
+		beat = 0
+	}
+	v.Cycle = int64(beat / BeatsPerCycle)
+	v.Phase = beat/BeatsPerCycle - float64(v.Cycle)
+	v.Beat = int(v.Phase*BeatsPerCycle) + 1
+	barStart := float64(v.Cycle) * BeatsPerCycle
+	var list []*track
+	for _, t := range e.tracks {
+		recent := t.lastHit >= 0 && heard-t.lastHit < e.barSamples()
+		if t.id > 0 && ((t.loop && t.refs > 0) || recent || (t.refs > 0 && len(t.hist) > 0)) {
+			list = append(list, t)
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].id < list[j].id })
+	for _, t := range list {
+		tv := TrackView{ID: t.id, Name: t.name, Loop: t.loop, Src: t.src, Mute: t.mute, Solo: t.solo, Level: t.level,
+			Old: isOld(t.name), Fade: float64(e.deckGain(t, heard)), LPF: FilterHz(t.fstep), Meter: t.meter.view()}
+		for _, u := range e.units {
+			// a with_fx inside a loop makes its effect anew each pass, and
+			// the last pass's rings on: one name for them all
+			if name := u.name; u.track == t.name && !u.dead && !slices.Contains(tv.FX, name) {
+				tv.FX = append(tv.FX, name)
+			}
+		}
+		for _, s := range t.hist {
+			cell := int((e.beatAt(s.at) - barStart) / BeatsPerCycle * StepCells)
+			if cell >= 0 && cell < StepCells {
+				tv.Steps[cell] = StepCell{On: true, Label: s.label}
+			}
+		}
+		v.Tracks = append(v.Tracks, tv)
+	}
+	return v
+}
+
+// Run renders audio into write until ctx is cancelled. The scheduler ticks
+// every 10 ms and keeps ~100 ms rendered ahead of the wall clock.
+func (e *Engine) Run(ctx context.Context, write func([]float32) error, sinkLatency time.Duration) error {
+	defer noDenormals()() // a tail dying away must not cost many times the sound
+	block, every, ahead := SampleRate/100, tickEvery, lookAhead
+	begin := time.Now()
+	e.mu.Lock()
+	e.wallBegin, e.samplesAtBegin = begin, e.samples
+	if e.lowLatency {
+		block, every, ahead = lowBlock, lowTick, e.lowAheadLocked()
+	}
+	blockBuf := make([]float32, block*2)
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		e.wallBegin = time.Time{}
+		e.mu.Unlock()
+	}()
+	e.mu.Lock()
+	e.sinkLate = int64(sinkLatency.Seconds() * SampleRate)
+	e.sinkMiss, e.missKnown = 0, false
+	heardFrom, pulledFrom, byComputer := e.heardFrom, e.pulledFrom, e.byComputer
+	e.stat.devClock, e.stat.driftOK = false, false
+	e.mu.Unlock()
+	var clk devClock
+	var short int64 // frames of silence the output made up for want of sound
+	// ahead of ordinary programs, where the system allows: what holds the
+	// sound up is mostly this thread waiting its turn for a processor
+	dropRT, rtErr := rt.Realtime(rt.Render)
+	defer func() {
+		dropRT()
+		e.mu.Lock()
+		e.rtNow, e.live = false, false // an offline render after this is neither
+		e.mu.Unlock()
+	}()
+	e.mu.Lock()
+	e.stat.realtime, e.stat.rtWhy = rtErr == nil, ""
+	e.rtNow = rtErr == nil
+	e.live = true
+	if rtErr != nil {
+		e.stat.rtWhy = rtErr.Error()
+	}
+	e.mu.Unlock()
+	var written int64
+	var wokeLate, behind time.Duration
+	next := begin
+	for {
+		next = next.Add(every)
+		rt.SleepUntil(next)
+		if ctx.Err() != nil {
+			return nil
+		}
+		wokeLate = time.Since(next)
+		if wokeLate > 4*every { // held up for long: carry on from now, not in a burst
+			next = time.Now()
+		}
+		// how far the device has got: by its own count where the output
+		// can say, by the computer's clock where it cannot
+		now := time.Now()
+		heard := int64(now.Sub(begin).Seconds() * SampleRate)
+		ranDry := false
+		if pulledFrom != nil {
+			if frames, sh, at, ok := pulledFrom(); ok {
+				if !byComputer {
+					clk.read(frames, at, begin)
+					heard = clk.pos(now, begin)
+				}
+				ranDry, short = written > 0 && sh > short, sh
+			}
+		}
+		want := heard + int64(ahead.Seconds()*SampleRate)
+		e.mu.Lock()
+		work := e.tickWork
+		e.tickWork = 0
+		if fell := written > 0 && written < heard; (fell || ranDry) && e.playing { // a gap while nothing plays can't be heard
+			e.underruns++
+			e.dropCause = dropCauseOf(fell, work, wokeLate, ahead, e.rtNow)
+			e.stat.dropsBy[e.dropCause]++
+		}
+		e.mu.Unlock()
+		// A set this machine cannot render in real time never lets the
+		// loop sleep. At real-time priority that would starve everything
+		// else of this processor, so after a second of it the priority
+		// is given back.
+		if written > 0 && written < heard {
+			if behind += every; behind > time.Second && rtErr == nil {
+				dropRT()
+				dropRT, rtErr = func() {}, errFellBehind
+				e.mu.Lock()
+				e.stat.realtime, e.stat.rtWhy = false, rtErr.Error()
+				e.rtNow = false
+				e.mu.Unlock()
+			}
+		} else {
+			behind = 0
+		}
+		for written < want {
+			buf := e.renderInto(blockBuf)
+			if err := write(buf); err != nil {
+				return err
+			}
+			written += int64(block)
+		}
+		var miss int64
+		var missOK bool
+		if heardFrom != nil {
+			if h, at, ok := heardFrom(); ok {
+				// how far the speakers are behind the wall clock's run of
+				// frames, against how far the output's guess has them
+				from := begin
+				if clk.set {
+					from = clk.begin(begin)
+				}
+				miss, missOK = int64(at.Sub(from).Seconds()*SampleRate)-h, true
+			}
+		}
+		e.mu.Lock()
+		if clk.set {
+			// the engine's frames are heard by the device's clock
+			e.wallBegin = clk.begin(begin)
+			e.stat.devClock = true
+			e.stat.drift, e.stat.driftOK = clk.drift(now, begin)
+		}
+		if missOK {
+			e.followMiss(miss - e.sinkGuess)
+		}
+		e.lead = written - heard + e.sinkLate + e.sinkMiss
+		if wokeLate > e.stat.wakeMax {
+			e.stat.wakeMax = wokeLate
+		}
+		e.mu.Unlock()
+	}
+}
+
+// SetSinkLatency changes how long the output is taken to need to play
+// what it is given, while Run goes on: the playhead and the piano roll's
+// line move by the change.
+func (e *Engine) SetSinkLatency(d time.Duration) {
+	e.mu.Lock()
+	e.sinkLate = int64(d.Seconds() * SampleRate)
+	e.mu.Unlock()
+}
+
+// SetHeardFrom gives the next Run an output that says how many of the
+// frames written to it have been heard (f), and the delay it guesses it
+// has (guess): the playhead then follows the sound, however far the guess
+// is out. nil goes back to the guess alone.
+func (e *Engine) SetHeardFrom(f func() (int64, time.Time, bool), guess time.Duration) {
+	e.mu.Lock()
+	e.heardFrom, e.sinkGuess = f, int64(guess.Seconds()*SampleRate)
+	e.mu.Unlock()
+}
+
+// SetPulledFrom gives the next Run an output the device pulls from: f
+// says how many frames the device has taken, how many of them were
+// silence made up because the engine had given it none, and when it last
+// took some. The device is then the clock (devclock.go). nil goes back to
+// the computer's clock.
+func (e *Engine) SetPulledFrom(f func() (frames, short int64, at time.Time, ok bool)) {
+	e.mu.Lock()
+	e.pulledFrom = f
+	e.mu.Unlock()
+}
+
+// KeepComputerClock has the next Run keep time by the computer's clock
+// even with an output the device pulls from (whose dropouts are still
+// counted): to compare the two.
+func (e *Engine) KeepComputerClock(on bool) {
+	e.mu.Lock()
+	e.byComputer = on
+	e.mu.Unlock()
+}
+
+// followMiss takes a new reading of how far the output's guess is out. A
+// reading close to the last one moves it an eighth of the way, so the
+// playhead does not shake with the server's answers; a jump (sound held up
+// at the server, or caught up) is taken at once.
+func (e *Engine) followMiss(m int64) {
+	jump := int64(SampleRate / 50)
+	if !e.missKnown || m-e.sinkMiss > jump || e.sinkMiss-m > jump {
+		e.sinkMiss, e.missKnown = m, true
+		return
+	}
+	e.sinkMiss += (m - e.sinkMiss) / 8
+}
+
+// OutputMiss is how much later than its own guess the output plays, as
+// measured while Run goes on (0 for an output that cannot say).
+func (e *Engine) OutputMiss() time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return time.Duration(e.sinkMiss) * time.Second / SampleRate
+}
+
+var errFellBehind = errors.New("given back: the engine could not keep up for a second")
+
+// noDenormals is fpu.NoDenormals: every loop that renders begins with it.
+var noDenormals = fpu.NoDenormals
+
+// heardNow is the sample leaving the speakers now: what is rendered, less
+// what the output still holds, less what the mix itself holds back: the
+// limiter's look-ahead, and delay compensation (every sound is that much
+// later while an effect in use is late).
+// HeardIn is how long after it is rendered a sound is heard now: the
+// look-ahead in front of the device, and the output's own delay as
+// measured (live input played through comes out this much later, and its
+// own delay more).
+func (e *Engine) HeardIn() time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return time.Duration(e.lead+e.mixLate()) * time.Second / SampleRate
+}
+
+func (e *Engine) heardNow() int64 { return e.samples - e.lead - e.mixLate() }
+
+func (e *Engine) mixLate() int64 { return int64(Latency() + e.pdcIn) }
+
+// Clicks plays a short click at each of the given engine times (seconds),
+// on no track, even while stopped: the output delay's tap test.
+func (e *Engine) Clicks(at ...float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, t := range at {
+		e.clicks = append(e.clicks, int64(math.Round(t*SampleRate)))
+	}
+	slices.Sort(e.clicks)
+}
+
+// startClicks starts the clicks due in this block.
+func (e *Engine) startClicks(n int) {
+	end := e.samples + int64(n)
+	for len(e.clicks) > 0 && e.clicks[0] < end {
+		off := max(0, e.clicks[0]-e.samples)
+		e.clicks = e.clicks[1:]
+		e.seedCtr++
+		if v, err := synth.New("clave", SampleRate, int(off), SampleRate/20, synth.Params{Gain: 1}, e.seedCtr); err == nil {
+			v.Track = auditionTrack
+			e.voices = append(e.voices, v)
+		}
+	}
+}
+
+// Low latency: for playing live input through, the engine renders only a
+// little ahead of what is heard, in small blocks, and looks more often. It
+// costs more of the processor and forgives a busy machine less, so it is
+// only used with an output that is itself quick (the lowlatency one).
+const (
+	lowBlock = 128
+	lowTick  = 2 * time.Millisecond
+	lowAhead = 60 * time.Millisecond // the default buffer, 40 ms, and its margin (SetLowLatencyBuffer)
+)
+
+// lowMargin is what the engine renders beyond the output's buffer with low
+// latency: enough for its own wake-ups to come late without the output
+// running dry.
+func lowMargin(buffer time.Duration) time.Duration { return max(2*time.Millisecond, buffer/2) }
+
+// SetLowLatency chooses how far ahead the next Run renders: a tenth of a
+// second (safe everywhere), or, low, the low-latency buffer and a margin.
+func (e *Engine) SetLowLatency(low bool) {
+	e.mu.Lock()
+	e.lowLatency = low
+	e.mu.Unlock()
+}
+
+// SetLowLatencyBuffer sets how far ahead of what is heard the engine
+// renders with low latency: buffer, the output's own, and a margin over it
+// for the render to wake late. 0 is the default.
+func (e *Engine) SetLowLatencyBuffer(buffer time.Duration) {
+	e.mu.Lock()
+	e.lowAheadBy = 0
+	if buffer > 0 {
+		e.lowAheadBy = buffer + lowMargin(buffer)
+	}
+	e.mu.Unlock()
+}
+
+// SetLowLatencyAhead sets how far ahead the engine renders with low
+// latency outright, whatever the buffer (for measuring); 0 goes back to
+// the buffer's.
+func (e *Engine) SetLowLatencyAhead(d time.Duration) {
+	e.mu.Lock()
+	e.lowAheadSet = d
+	e.mu.Unlock()
+}
+
+func (e *Engine) lowAheadLocked() time.Duration {
+	if e.lowAheadSet > 0 {
+		return e.lowAheadSet
+	}
+	if e.lowAheadBy > 0 {
+		return e.lowAheadBy
+	}
+	return lowAhead
+}
+
+// RunAhead is how far ahead of what is heard the engine renders.
+func (e *Engine) RunAhead() time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.lowLatency {
+		return e.lowAheadLocked()
+	}
+	return lookAhead
+}
+
+// RenderOffline renders seconds of audio without a device. Before each block,
+// feed is asked to schedule everything due up to the given time, so code can
+// run in lockstep with rendering.
+func (e *Engine) RenderOffline(seconds float64, feed func(until float64) error, write func([]float32) error) error {
+	defer noDenormals()()
+	e.offline.Store(true)
+	defer e.offline.Store(false)
+	e.Play()
+	// the limiter delays everything by its look-ahead; a file starts that
+	// much later, so each sound lands on its own sample
+	skip := int64(Latency())
+	total := int64(seconds*SampleRate) + skip
+	var buf []float32
+	for done := int64(0); done < total; {
+		n := int64(SampleRate / 100)
+		if total-done < n {
+			n = total - done
+		}
+		if feed != nil {
+			if err := feed(float64(e.clockSamples()+n)/SampleRate + 0.05); err != nil {
+				return err
+			}
+		}
+		if cap(buf) < int(n)*2 {
+			buf = make([]float32, int(n)*2)
+		}
+		out := e.renderInto(buf[:n*2])
+		if skip > 0 {
+			k := min(skip, n)
+			out, skip = out[2*k:], skip-k
+		}
+		if len(out) > 0 {
+			if err := write(out); err != nil {
+				return err
+			}
+		}
+		done += n
+	}
+	return nil
+}
+
+func (e *Engine) clockSamples() int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.samples
+}
+
+// ---- piano roll ----------------------------------------------------------------
+
+// rollKeep is how many seconds of notes the piano roll remembers.
+const rollKeep = 30
+
+// RollNote is one note for the piano roll. Pitched notes have Note > 0;
+// drums and samples have Drum set instead.
+type RollNote struct {
+	At, End int64 // samples
+	Note    float64
+	Drum    string
+	Track   int // track number (for colour)
+	Name    string
+	Muted   bool
+	// Alt marks a note that begins where its loop's note before it ends
+	// (for a drum, that drum's hit before it), when that one is not
+	// marked: the roll draws it in a second shade, so that notes played
+	// end to end show as separate notes.
+	Alt bool
+}
+
+func rollNote(h Hit, t *track) RollNote {
+	n := RollNote{At: h.At, Track: t.id, Name: t.name, Muted: t.mute}
+	if h.Params.Note > 0 && h.Params.Wave != "" {
+		n.Note = h.Params.Note
+		n.End = h.At + int64(h.Gate) + int64(math.Max(h.Params.Release, 0.03)*SampleRate)
+	} else {
+		n.Drum = h.Word
+		if i := strings.IndexByte(n.Drum, ':'); i > 0 && !strings.HasPrefix(n.Drum, "tom") {
+			n.Drum = n.Drum[:i]
+		}
+		n.End = h.At + SampleRate/20
+	}
+	return n
+}
+
+// RollView is what the piano roll needs: notes around the audible moment and
+// how to turn samples into beats.
+type RollView struct {
+	Now            int64   // the sample being heard
+	Beat           float64 // beats since play at Now
+	SamplesPerBeat float64
+	Playing        bool
+	Notes          []RollNote
+	// Span is what the loops still here have played since the set was last
+	// run as a whole: the roll is laid out from it, so it stays put while
+	// notes come and go from view.
+	Span RollSpan
+}
+
+// Roll returns notes from pastBeats before the audible moment to futureBeats
+// after it (notes are scheduled slightly ahead, so a few are still to come).
+func (e *Engine) Roll(pastBeats, futureBeats float64) RollView {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	spb := 60 / e.bpm * SampleRate
+	now := e.heardNow()
+	v := RollView{Now: now, SamplesPerBeat: spb, Playing: e.playing}
+	if e.playing {
+		v.Beat = e.beatAt(now)
+	}
+	from, to := now-int64(pastBeats*spb), now+int64(futureBeats*spb)
+	for _, n := range e.roll {
+		if n.End >= from && n.At <= to {
+			v.Notes = append(v.Notes, n)
+		}
+	}
+	for _, t := range e.tracks {
+		v.Span.Merge(t.span)
+	}
+	// notes Ruby has already scheduled but the engine hasn't started yet
+	queued := map[*track]map[string]rollTouch{}
+	for _, h := range e.queue {
+		if h.At > to {
+			break
+		}
+		t := e.track(h.Track)
+		if n := rollNote(h, t); t.id > 0 && !n.rest() {
+			// shaded as it will be when it starts: from the track's last
+			// note on, through the notes queued before it
+			if queued[t] == nil {
+				queued[t] = maps.Clone(t.touch)
+				if queued[t] == nil {
+					queued[t] = map[string]rollTouch{}
+				}
+			}
+			n.shade(queued[t], spb)
+			v.Notes = append(v.Notes, n)
+		}
+	}
+	return v
+}

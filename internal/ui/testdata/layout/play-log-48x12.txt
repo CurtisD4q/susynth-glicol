@@ -1,0 +1,12 @@
+  code  Alt+Enter run        log  Alt+↑↓ scro…
+   1 // bpm 120            │  There is no node
+   2 bass: saw 55          │  called lfp; did
+   3   >> lpf 300.0 1.0    │  you mean lpf?
+   4                       │· Glicol is ready
+   5   >> mul 0.3          │· ran lines 1–20
+   6 // the end            │· ran lines 1–20
+                           │· ran lines 1–20
+                           │· ran lines 1–20
+                           │· ran lines 1–20
+  play  ▶ 60  1 ○●○○  rec off         no audio
+

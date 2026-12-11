@@ -1,0 +1,322 @@
+package ui
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+	"syscall"
+
+	mint "github.com/CurtisD4q/min-kit"
+)
+
+// Opening a viewer window from susynth (Alt+v): a new window of the
+// person's terminal, running `susynth view PAGE` joined to this susynth.
+
+// openTerm is a terminal command that opens a window running a program.
+type openTerm struct {
+	name string   // what to call it: "kitty", "the Viewer terminal setting"
+	argv []string // the whole command
+}
+
+// termFor is the command that opens a window running cmd, titled title:
+// the Viewer terminal setting's (custom) if there is one, else the
+// terminal susynth is running in, else the first known terminal that is
+// installed. getenv and have (is a program on the PATH?) are the
+// system's; goos is runtime.GOOS. ok is false when none was found.
+func termFor(custom string, cmd []string, title, goos string, getenv func(string) string, have func(string) bool) (openTerm, bool) {
+	if custom = strings.TrimSpace(custom); custom != "" {
+		return openTerm{"terminal", customTerm(custom, cmd)}, true // the Viewer terminal setting's
+	}
+	line := shellLine(cmd)
+	known := map[string][]string{
+		"kitty":          append([]string{"kitty", "--title", title}, cmd...),
+		"wezterm":        append([]string{"wezterm", "start", "--"}, cmd...),
+		"alacritty":      append([]string{"alacritty", "--title", title, "-e"}, cmd...),
+		"foot":           append([]string{"foot", "--title", title}, cmd...),
+		"ghostty":        append([]string{"ghostty", "--title=" + title, "-e"}, cmd...),
+		"gnome-terminal": append([]string{"gnome-terminal", "--window", "--"}, cmd...),
+		"konsole":        append([]string{"konsole", "-e"}, cmd...),
+		"xfce4-terminal": {"xfce4-terminal", "--title", title, "-x", "sh", "-c", line},
+		"xterm":          append([]string{"xterm", "-T", title, "-e"}, cmd...),
+		"Terminal": {"osascript",
+			"-e", `tell application "Terminal" to do script "` + appleQuote(line) + `"`,
+			"-e", `tell application "Terminal" to activate`},
+		"iTerm": {"osascript",
+			"-e", `tell application "iTerm" to create window with default profile command "` + appleQuote(line) + `"`},
+	}
+	use := func(name string) (openTerm, bool) { return openTerm{name, known[name]}, true }
+	// the terminal susynth is running in, by what it tells its programs
+	switch {
+	case getenv("KITTY_WINDOW_ID") != "" && have("kitty"):
+		return use("kitty")
+	case getenv("TERM_PROGRAM") == "WezTerm" && have("wezterm"):
+		return use("wezterm")
+	case getenv("TERM_PROGRAM") == "ghostty" && have("ghostty"):
+		return use("ghostty")
+	case getenv("ALACRITTY_WINDOW_ID") != "" && have("alacritty"):
+		return use("alacritty")
+	case strings.HasPrefix(getenv("TERM"), "foot") && have("foot"):
+		return use("foot")
+	case getenv("KONSOLE_VERSION") != "" && have("konsole"):
+		return use("konsole")
+	case getenv("GNOME_TERMINAL_SCREEN") != "" && have("gnome-terminal"):
+		return use("gnome-terminal")
+	case goos == "darwin" && getenv("TERM_PROGRAM") == "iTerm.app":
+		return use("iTerm")
+	case goos == "darwin":
+		return use("Terminal") // it comes with every Mac
+	}
+	// else the first one installed, on a desktop
+	if getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "" {
+		return openTerm{}, false
+	}
+	for _, name := range []string{"kitty", "wezterm", "ghostty", "alacritty", "foot", "gnome-terminal", "konsole", "xfce4-terminal", "xterm"} {
+		if have(name) {
+			return use(name)
+		}
+	}
+	return openTerm{}, false
+}
+
+// customTerm is the Viewer terminal setting with the viewer's command put
+// in: {cmd} becomes its words, {cmdline} the whole of it as one line for a
+// shell; with neither, the command goes on the end.
+func customTerm(custom string, cmd []string) []string {
+	var out []string
+	put := false
+	for _, f := range strings.Fields(custom) {
+		switch {
+		case f == "{cmd}":
+			out, put = append(out, cmd...), true
+		case strings.Contains(f, "{cmdline}"):
+			out, put = append(out, strings.ReplaceAll(f, "{cmdline}", shellLine(cmd))), true
+		default:
+			out = append(out, f)
+		}
+	}
+	if !put {
+		out = append(out, cmd...)
+	}
+	return out
+}
+
+// shellLine is cmd as one line a shell runs as it is.
+func shellLine(cmd []string) string {
+	q := make([]string, len(cmd))
+	for i, w := range cmd {
+		if w != "" && strings.Trim(w, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=") == "" {
+			q[i] = w
+		} else {
+			q[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(q, " ")
+}
+
+// appleQuote makes s safe inside an AppleScript string.
+func appleQuote(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)
+}
+
+// viewCommand is the command a viewer window runs for page p, joined to
+// this susynth by its socket (a terminal started by a running terminal
+// server need not see this susynth's environment).
+func (a *App) viewCommand(p viewPage) ([]string, error) {
+	if a.views == nil {
+		if a.viewsErr != nil {
+			return nil, fmt.Errorf("viewer windows can't join this susynth: %v", a.viewsErr)
+		}
+		return nil, errors.New("viewer windows can't join this susynth")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		exe = "susynth-glicol"
+	}
+	return []string{exe, "view", p.name, "-socket", a.views.path}, nil
+}
+
+// openView opens a window of the person's terminal showing page p.
+func (a *App) openView(p viewPage) {
+	cmd, err := a.viewCommand(p)
+	if err != nil {
+		a.say(err.Error(), true)
+		return
+	}
+	t, ok := a.viewTerm(cmd, "susynth · "+p.title)
+	line := "susynth view " + p.name
+	if !ok && besideHow() != "" {
+		// No window to open (over ssh, say), but the terminal can split.
+		a.openViewBeside(p)
+		return
+	}
+	if !ok {
+		a.say("no terminal found: run "+line+" in another"+a.copyLine(line)+" · or name yours in Settings", true)
+		return
+	}
+	c := exec.Command(t.argv[0], t.argv[1:]...)
+	c.Stdin, c.Stdout, c.Stderr = nil, nil, nil
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // its own session: it outlives a ^C here
+	if err := c.Start(); err != nil {
+		a.say(fmt.Sprintf("couldn't run %s (%v): run %s in another terminal%s", t.name, err, line, a.copyLine(line)), true)
+		return
+	}
+	go c.Wait() // a terminal that hands the window to one already running ends at once
+	a.say(p.title+" opens in a new "+t.name+" window: drag it to the other monitor · q there closes it", false)
+}
+
+// viewTerm is termFor on this system, with the Viewer terminal setting.
+func (a *App) viewTerm(cmd []string, title string) (openTerm, bool) {
+	return termFor(a.cfg.ViewTerm, cmd, title, runtime.GOOS, os.Getenv, func(name string) bool {
+		_, err := exec.LookPath(name)
+		return err == nil
+	})
+}
+
+// chooseView is Alt+v: the next key, a number, is the page to open in a
+// window of its own (1 Tracks, 2 the Mixer, 3 the log).
+func (a *App) chooseView() {
+	a.awaiting, a.awaitBuf = "view", ""
+	a.say("new window: "+viewChoices()+" · Esc cancels", false)
+}
+
+// viewChoices is "1 Tracks · 2 Piano roll · …", the numbers Alt+v takes.
+func viewChoices() string {
+	var b strings.Builder
+	for i, p := range viewPages {
+		if i > 0 {
+			b.WriteString(" · ")
+		}
+		fmt.Fprintf(&b, "%d %s", i+1, p.title)
+	}
+	return b.String()
+}
+
+// viewKey is the key after Alt+v: a page's number opens it in a new
+// window (Alt held or not); anything else lets it go.
+func (a *App) viewKey(k key) {
+	a.awaiting, a.awaitBuf = "", ""
+	if k.kind != kRune || k.r < '1' || int(k.r-'1') >= len(viewPages) {
+		if k.kind != kEsc {
+			a.say("no window opened: Alt+v then "+viewChoices(), false)
+		}
+		return
+	}
+	a.openView(viewPages[k.r-'1'])
+}
+
+// layoutSection is the Layout pane's rows on the Help page: what
+// the pane beside the code on the Play page shows (as Alt+r does), and the
+// pages that can have a window of their own (as Alt+v does). Enter on a
+// window asks first, where the terminal can split, whether a pane beside
+// this one would do. (They were a page of their own, Layout.)
+func (a *App) layoutSection() mint.Section {
+	var pane []mint.Row
+	for i, t := range sideTools {
+		pane = append(pane, mint.Action(mint.ActionOpts{
+			ID:    "side:" + t.title,
+			Label: t.title,
+			// the value, not a hint: it changes as the pane does
+			Get: func() string {
+				if a.side == t.side && !a.cfg.CodeOnly {
+					return fmt.Sprintf("● Alt+r %d", i+1) // ● the one shown
+				}
+				return fmt.Sprintf("Alt+r %d", i+1)
+			},
+			Does: func() string { return "shows " + t.title + " beside the code" },
+			OnActivate: func(c *mint.Ctx) {
+				a.ctx = c
+				defer func() { a.ctx = nil }()
+				a.showSide(t.side)
+			},
+		}))
+	}
+	pane = append(pane, mint.Action(mint.ActionOpts{
+		ID:    "side:none",
+		Label: "Code only",
+		Get: func() string {
+			if a.cfg.CodeOnly {
+				return "● Alt+r 0"
+			}
+			return "Alt+r 0"
+		},
+		Does: func() string { return "the code alone, the whole width" },
+		OnActivate: func(c *mint.Ctx) {
+			a.ctx = c
+			defer func() { a.ctx = nil }()
+			a.setCodeOnly(true)
+		},
+	}))
+	var wins []mint.Row
+	for i, p := range viewPages {
+		wins = append(wins, mint.Action(mint.ActionOpts{
+			ID:    "win:" + p.name,
+			Label: p.title,
+			Hint:  fmt.Sprintf("Alt+v %d", i+1),
+			Does:  func() string { return "opens " + p.title + " in a window of its own" },
+			OnActivate: func(c *mint.Ctx) {
+				a.ctx = c
+				defer func() { a.ctx = nil }()
+				a.askOpenView(p)
+			},
+		}))
+	}
+
+	wins = append(wins, mint.Note("a window takes its page's keys; q closes it"))
+	rows := append([]mint.Row{mint.Heading("BESIDE THE CODE")}, pane...)
+	rows = append(rows, mint.Spacer(), mint.Heading("A NEW WINDOW"))
+	return mint.Section{Rows: append(rows, wins...)}
+}
+
+// askOpenView opens page p in a window, first asking, where the terminal
+// can split (tmux, kitty, WezTerm), whether a pane beside this one would
+// do. A Viewer terminal the person has named is their answer already.
+func (a *App) askOpenView(p viewPage) {
+	if how := besideHow(); how != "" && strings.TrimSpace(a.cfg.ViewTerm) == "" && a.ctx != nil {
+		beside := "Beside this one, in a new " + how + " pane"
+		where, ok := a.ctx.Choose(p.title, []string{beside, "In a window of its own"}, "a pane stays in this terminal; a window can go on another monitor")
+		if !ok {
+			return
+		}
+		if where == beside {
+			a.openViewBeside(p)
+			return
+		}
+	}
+	a.openView(p)
+}
+
+// How a page is opened beside susynth: Mint's, as variables so tests can
+// stand in.
+var (
+	besideHow  = mint.BesideHow
+	openBeside = mint.OpenBeside
+)
+
+// openViewBeside opens page p in a new pane of the terminal susynth is
+// in, beside it: the same viewer a window runs, joined by the socket.
+func (a *App) openViewBeside(p viewPage) {
+	cmd, err := a.viewCommand(p)
+	if err != nil {
+		a.say(err.Error(), true)
+		return
+	}
+	how, err := openBeside(cmd, "")
+	if err != nil {
+		line := "susynth view " + p.name
+		a.say(fmt.Sprintf("couldn't open a pane (%v): run %s in another terminal%s", err, line, a.copyLine(line)), true)
+		return
+	}
+	a.say(p.title+" opens beside this, in a new "+how+" pane · q there closes it", false)
+}
+
+// copyLine puts a command on the clipboard, where there is one to use,
+// and says so: " (copied)".
+func (a *App) copyLine(line string) string {
+	if a.ctx != nil && a.ctx.Copy(line, "the command") {
+		return " (copied)"
+	}
+	return ""
+}

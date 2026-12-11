@@ -1,0 +1,463 @@
+// susynth-glicol is a terminal instrument for live-coding music in Glicol.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"math"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/CurtisD4q/min-base/selfinstall"
+	"github.com/susynth/susynth-glicol/internal/audio"
+	"github.com/susynth/susynth-glicol/internal/engine"
+	"github.com/susynth/susynth-glicol/internal/glicol"
+	"github.com/susynth/susynth-glicol/internal/glicolvm"
+	"github.com/susynth/susynth-glicol/internal/link"
+	"github.com/susynth/susynth-glicol/internal/live"
+	"github.com/susynth/susynth-glicol/internal/midi"
+	"github.com/susynth/susynth-glicol/internal/packs"
+	"github.com/susynth/susynth-glicol/internal/paths"
+	"github.com/susynth/susynth-glicol/internal/synth"
+)
+
+const usage = `susynth-glicol — live-code music in your terminal, in Glicol
+
+usage:
+  susynth-glicol [flags] [set.glicol]       open the live editor
+  susynth-glicol render [flags] set.glicol  render a set to a WAV file, no sound device needed
+  susynth-glicol check set.glicol           report what Glicol would refuse
+  susynth-glicol soak [flags] set.glicol    play a set live for a while and report how safely:
+                                            render time against the time it had, dropouts
+  susynth-glicol samples                    list the sample banks found in the samples folder
+  susynth-glicol samples packs              list free sample libraries that can be downloaded
+  susynth-glicol samples install NAME       download one into the samples folder (tr808, vcsl, vsco)
+  susynth-glicol devices                    list detected audio outputs and MIDI devices
+  susynth-glicol link [-bpm n]              watch the Link session on the network: peers, tempo, beat
+  susynth-glicol install [--system]         put susynth-glicol on your PATH (~/.local/bin, or /usr/local)
+  susynth-glicol uninstall                  take it off again; your sets and samples are kept
+  susynth-glicol warm                       compile Glicol's engine now, so the first launch starts
+                                            quickly (install does this for you)
+  susynth-glicol view PAGE [-to PID]        show one page of a running susynth-glicol in this
+                                            window (tracks, roll, mixer, log): put it on another
+                                            monitor. Alt+v opens one for you.
+  susynth-glicol version                    print which release this is
+
+flags (editor):
+  -sink auto|native|pipewire|pulseaudio|alsa|none
+  -theme default|large|contrast
+  -no-recovery  keep no copy of unsaved code to offer back after a crash
+
+flags (soak):
+  -seconds N   how long to play (default 60)
+  -sink NAME   the output to play through (default none: silent, same timing)
+  -low         render close to what is heard, as the lowlatency output does
+  -buffer D    the lowlatency output's buffer, e.g. 20ms (default 40ms; Settings › Low-latency buffer)
+  -screen=false  do not read the engine as the editor's screen does
+  -edit D      run the code again this often, as a player does (e.g. 4s)
+
+flags (render):
+  -o FILE      output file (default: set name + .wav)
+  -seconds N   how long to render (default 30)
+  -stems       also write one WAV per chain (set-name.CHAIN.wav), lined up with the full mix
+  -raw         Glicol's own sound, straight from its engine: no mixer, and no limiter, so
+               louder than full scale is clipped
+
+The code runs in Glicol's own engine (Glicol 0.13.5, compiled to WebAssembly)
+inside a sandbox: it can make sound and nothing else. A set's tempo is 120
+unless it says otherwise in a comment: // bpm 140
+`
+
+func main() {
+	// `susynth install` puts this program on the PATH; `susynth uninstall`
+	// takes it off again.
+	if ok, code := selfinstall.Handle(selfinstall.Program{Name: "susynth-glicol", Man: manPage}, os.Args[1:], os.Stdout, os.Stderr); ok {
+		if code == 0 {
+			warmAfterInstall(os.Args[1:])
+		}
+		os.Exit(code)
+	}
+	args := os.Args[1:]
+	if len(args) > 0 {
+		switch args[0] {
+		case "link":
+			os.Exit(linkWatch(args[1:]))
+		case "render":
+			os.Exit(render(args[1:]))
+		case "soak":
+			os.Exit(soak(os.Args[2:]))
+		case "check":
+			os.Exit(check(args[1:]))
+		case "warm":
+			os.Exit(warm(args[1:]))
+		case "samples":
+			if len(args) > 1 {
+				os.Exit(samplePacks(args[1:]))
+			}
+			loadSamples()
+			banks := synth.Banks()
+			fmt.Printf("samples folder: %s\n", paths.SamplesDir())
+			if len(banks) == 0 {
+				fmt.Println("no banks found (make a sub-folder per bank and put .wav files in it)")
+			}
+			for _, b := range banks {
+				fmt.Printf("  %-16s %d file(s), %.1fs\n", b.Name, len(b.Samples), b.Seconds())
+			}
+			return
+		case "devices":
+			fmt.Println("audio outputs:", audio.Available())
+			fmt.Println("midi devices: ", midi.Devices())
+			return
+		case "view":
+			os.Exit(view(args[1:]))
+		case "version", "-version", "--version":
+			fmt.Println("susynth-glicol", version())
+			return
+		case "help", "-h", "--help":
+			fmt.Print(usage)
+			return
+		}
+	}
+	fs := flag.NewFlagSet("susynth-glicol", flag.ExitOnError)
+	sink := fs.String("sink", "", "audio output")
+	theme := fs.String("theme", "", "colour theme")
+	noRec := fs.Bool("no-recovery", false, "keep no copy of unsaved code to offer back after a crash")
+	fs.Usage = func() { fmt.Print(usage) }
+	fs.Parse(args)
+	if err := runEditor(fs.Arg(0), *sink, *theme, *noRec); err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		os.Exit(1)
+	}
+}
+
+// loadSamples makes user sample names valid before any set is parsed.
+func loadSamples() {
+	if _, _, err := synth.LoadSamples(paths.SamplesDir()); err != nil {
+		fmt.Fprintln(os.Stderr, "samples:", err)
+	}
+}
+
+func readSet(path string) (string, bool) {
+	loadSamples()
+	b, err := os.ReadFile(paths.Expand(path))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		return "", false
+	}
+	return string(b), true
+}
+
+func printNotes(path string, ns []live.Note) (errs int) {
+	for _, n := range ns {
+		switch n.Kind {
+		case "err":
+			errs++
+			if n.Line > 0 {
+				fmt.Fprintf(os.Stderr, "%s:%d: %s\n", path, n.Line, n.Text)
+			} else {
+				fmt.Fprintf(os.Stderr, "%s: %s\n", path, n.Text)
+			}
+		case "log":
+			if n.Warn { // the render scripts count these: what susynth could not play
+				fmt.Fprintln(os.Stderr, "warning: "+n.Text)
+			} else {
+				fmt.Fprintln(os.Stderr, n.Text)
+			}
+		}
+	}
+	return
+}
+
+// waitForGlicol waits for Glicol's engine, telling the person when the
+// first start takes a while.
+func waitForGlicol(seq *live.Seq) bool {
+	select {
+	case <-seq.Ready():
+	case <-time.After(2 * time.Second):
+		fmt.Fprintln(os.Stderr, "starting Glicol (the first run compiles it, which takes a moment)…")
+		<-seq.Ready()
+	}
+	if err := seq.Err(); err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		return false
+	}
+	return true
+}
+
+func check(args []string) int {
+	if len(args) != 1 {
+		fmt.Fprint(os.Stderr, usage)
+		return 2
+	}
+	code, ok := readSet(args[0])
+	if !ok {
+		return 1
+	}
+	seq := live.New(engine.New(), paths.CacheDir())
+	defer seq.Close()
+	if !waitForGlicol(seq) {
+		return 1
+	}
+	if printNotes(args[0], seq.Check(code)) > 0 {
+		return 1
+	}
+	fmt.Printf("ok: %d chain(s) heard\n", len(glicol.Heard(code)))
+	return 0
+}
+
+func render(args []string) int {
+	fs := flag.NewFlagSet("render", flag.ExitOnError)
+	out := fs.String("o", "", "output wav")
+	secs := fs.Float64("seconds", 30, "seconds to render")
+	stems := fs.Bool("stems", false, "also write one WAV per chain")
+	raw := fs.Bool("raw", false, "Glicol's own sound, with no mixer")
+	fs.Parse(args)
+	if fs.NArg() != 1 || *secs <= 0 || *secs > 3600 || (*raw && *stems) {
+		fmt.Fprint(os.Stderr, usage)
+		return 2
+	}
+	in := fs.Arg(0)
+	code, ok := readSet(in)
+	if !ok {
+		return 1
+	}
+	if *out == "" {
+		*out = in[:len(in)-len(filepath.Ext(in))] + ".wav"
+	}
+	if *raw {
+		return renderRaw(in, code, *out, *secs)
+	}
+	e := engine.New()
+	var trace *engine.LimiterTrace
+	if *stems {
+		trace = e.TraceLimiter()
+	}
+	if errs, err := renderTo(e, in, code, *out, *secs); err != nil || errs > 0 {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		}
+		return 1
+	}
+	fmt.Printf("wrote %s (%.1fs, %.0f bpm)\n", *out, *secs, e.BPM())
+	if !*stems {
+		return 0
+	}
+	// Each chain again, alone, under the full mix's limiter gain, so the
+	// stems add up to the mix.
+	base := strings.TrimSuffix(*out, filepath.Ext(*out))
+	used := map[string]bool{}
+	for _, name := range e.Played() {
+		file := base + "." + stemName(name, used) + ".wav"
+		se := engine.New()
+		se.OnlyTrack(name)
+		replay := se.ReplayLimiter(trace)
+		if errs, err := renderTo(se, in, code, file, *secs); err != nil || errs > 0 {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+			}
+			return 1
+		}
+		fmt.Printf("wrote %s (%s)\n", file, name)
+		if replay.Mismatched() {
+			fmt.Fprintf(os.Stderr, "susynth-glicol: %s did not line up with the full mix; it may not add up to it exactly\n", file)
+		}
+	}
+	return 0
+}
+
+// renderTo renders code through an engine into a WAV file. errs is how
+// many things Glicol refused.
+func renderTo(e *engine.Engine, in, code, out string, secs float64) (errs int, err error) {
+	w, err := engine.NewWavWriter(paths.Expand(out), engine.SampleRate)
+	if err != nil {
+		return 0, err
+	}
+	ns, err := live.Render(e, paths.CacheDir(), code, secs, w.Write)
+	errs = printNotes(in, ns)
+	if cerr := w.Close(); err == nil {
+		err = cerr
+	}
+	if errs > 0 || err != nil {
+		os.Remove(paths.Expand(out))
+	}
+	return errs, err
+}
+
+// renderRaw writes Glicol's sound straight from its engine, with nothing of
+// the mixer in the way: what Glicol alone gives for this code.
+func renderRaw(in, code, out string, secs float64) int {
+	bpm, ok := glicol.BPM(code)
+	if !ok {
+		bpm = live.DefaultBPM
+	}
+	vm, err := glicolvm.New(context.Background(), glicolvm.Options{SampleRate: engine.SampleRate, BPM: bpm, Seed: 42, CacheDir: paths.CacheDir()})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol: starting Glicol:", err)
+		return 1
+	}
+	defer vm.Close()
+	if err := vm.Update(code); err != nil {
+		var ge *glicolvm.Error
+		if errors.As(err, &ge) && ge.Line > 0 {
+			fmt.Fprintf(os.Stderr, "%s:%d: %s\n", in, ge.Line, ge.Text)
+		} else {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", in, err)
+		}
+		return 1
+	}
+	w, err := engine.NewWavWriter(paths.Expand(out), engine.SampleRate)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		return 1
+	}
+	block := make([]float32, 2*engine.SampleRate/100)
+	for left := int(secs * engine.SampleRate); left > 0 && err == nil; {
+		n := min(left, len(block)/2)
+		if err = vm.Read(block[:2*n]); err == nil {
+			err = w.Write(block[:2*n])
+		}
+		left -= n
+	}
+	if cerr := w.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		return 1
+	}
+	fmt.Printf("wrote %s (%.1fs, %.0f bpm, raw)\n", out, float64(w.Frames())/engine.SampleRate, bpm)
+	return 0
+}
+
+// stemName makes a track's name safe and unique as part of a file name.
+func stemName(track string, used map[string]bool) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(track) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	n := strings.Trim(b.String(), "_")
+	if n == "" {
+		n = "main"
+	}
+	name := n
+	for i := 2; used[name]; i++ {
+		name = fmt.Sprintf("%s-%d", n, i)
+	}
+	used[name] = true
+	return name
+}
+
+// samplePacks lists or installs the free sample libraries (internal/packs).
+func samplePacks(args []string) int {
+	switch args[0] {
+	case "packs":
+		for _, p := range packs.Packs {
+			fmt.Printf("  %-6s %s: %s\n         %s, from github.com/%s\n", p.Name, p.Title, p.About, p.Licence, p.Repo)
+			if p.Note != "" {
+				fmt.Printf("         note: %s\n", p.Note)
+			}
+		}
+		fmt.Println("install one with: susynth samples install NAME")
+		return 0
+	case "install":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: susynth samples install NAME   (see: susynth samples packs)")
+			return 2
+		}
+		p, ok := packs.Find(args[1])
+		if !ok {
+			fmt.Fprintf(os.Stderr, "no pack called %q (see: susynth samples packs)\n", args[1])
+			return 2
+		}
+		fmt.Printf("%s: %s\nlicence: %s\n", p.Title, p.About, p.Licence)
+		if p.Note != "" {
+			fmt.Println("note:", p.Note)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		res, err := packs.Install(ctx, p, paths.SamplesDir(), func(s string) { fmt.Println(" ", s) })
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "install failed:", err)
+			fmt.Fprintln(os.Stderr, "run the same command again to carry on; finished files are kept")
+			return 1
+		}
+		fmt.Printf("installed %d files in %d banks into %s", res.Files, res.Banks, paths.SamplesDir())
+		if res.Skipped > 0 {
+			fmt.Printf(" (%d files over 32 MB skipped)", res.Skipped)
+		}
+		fmt.Printf("\nlicence and credits: %s\nsee the banks with: susynth samples\n", res.Licence)
+		return 0
+	}
+	fmt.Fprintf(os.Stderr, "unknown samples command %q (try: susynth samples packs)\n", args[0])
+	return 2
+}
+
+// linkWatch joins the Link session on the network and prints what it sees,
+// to check that susynth and another Link program can find each other.
+func linkWatch(args []string) int {
+	fs := flag.NewFlagSet("link", flag.ExitOnError)
+	bpm := fs.Float64("bpm", 0, "set the session's tempo once a peer is found")
+	secs := fs.Float64("seconds", 0, "stop after this long (0: until Ctrl+C)")
+	every := fs.Duration("every", 500*time.Millisecond, "how often to print")
+	precise := fs.Bool("precise", false, "print the clock time and beat of each line in full, to compare two machines")
+	fs.Parse(args)
+	l, err := link.Start(link.Config{Log: func(s string) { fmt.Println(s) }})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "susynth-glicol:", err)
+		return 1
+	}
+	defer l.Stop()
+	fmt.Println("peers   tempo     beat   in the bar (of 4)")
+	begin, set := time.Now(), false
+	for *secs <= 0 || time.Since(begin).Seconds() < *secs {
+		time.Sleep(*every)
+		st, now := l.State(), time.Now()
+		beat := l.BeatAt(now)
+		if *precise {
+			fmt.Printf("%d %.6f %d %.4f\n", now.UnixMicro(), beat, st.Peers, st.Tempo)
+		} else {
+			fmt.Printf("%5d  %6.2f  %7.2f   %.2f\n", st.Peers, st.Tempo, beat, beat-4*math.Floor(beat/4))
+		}
+		if *bpm > 0 && !set && st.Peers > 0 {
+			l.SetTempo(*bpm, now)
+			set = true
+		}
+	}
+	return 0
+}
+
+// view is `susynth view PAGE`: one page of a running susynth, in this
+// terminal.
+func view(args []string) int {
+	fs := flag.NewFlagSet("view", flag.ExitOnError)
+	to := fs.Int("to", 0, "the process number of the susynth to join (default: the newest)")
+	socket := fs.String("socket", "", "the socket of the susynth to join (Alt+v gives it)")
+	fs.Usage = func() { fmt.Print(usage) }
+	page := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		page, args = args[0], args[1:]
+	}
+	fs.Parse(args)
+	if page == "" {
+		page = fs.Arg(0)
+	}
+	if page == "" {
+		fmt.Fprintln(os.Stderr, "susynth view: which page? tracks, roll, mixer or log")
+		return 2
+	}
+	if err := runView(page, *to, *socket); err != nil {
+		fmt.Fprintln(os.Stderr, "susynth view:", err)
+		return 1
+	}
+	return 0
+}

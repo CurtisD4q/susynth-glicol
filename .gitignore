@@ -1,0 +1,4 @@
+/susynth-glicol
+*.wav
+/dist
+/glicol/target

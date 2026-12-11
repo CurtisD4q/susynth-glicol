@@ -1,0 +1,24 @@
+  code  Alt+Enter run · ^G stop                 tracks  2 playing
+   1 // bpm 120                               │ 1 drums   ······ 100% MS not i…
+   2 bass: saw 55                             │ ◆··· ···· ···· ····
+   3   >> lpf 300.0 1.0                       │ 2 bass    ······ 100% MS
+   4                                          │ ◆··· ···· ···· ····
+   5   >> mul 0.3                             │
+   6 // the end                               │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+                                              │
+  play  night-drive •  ▶ 60 bpm  bar 1 ●○○○  rec off                  no audio
+

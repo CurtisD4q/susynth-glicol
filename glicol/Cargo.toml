@@ -1,0 +1,21 @@
+[package]
+name = "glicol-host"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Glicol's engine behind a plain C interface, for susynth-glicol to run in WebAssembly"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+glicol = { version = "=0.13.5", features = ["use-samples", "use-meta"] }
+pest = "2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

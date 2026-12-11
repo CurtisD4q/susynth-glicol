@@ -1,0 +1,404 @@
+// Package glicolvm runs Glicol's engine (Rust, compiled to WebAssembly from
+// the crate in glicol/) inside a wazero sandbox. Glicol makes the sound
+// itself: Go hands it code and takes back blocks of stereo audio.
+//
+// The sandbox has no network, no file system and no clock of its own, so
+// the same code, tempo and seed always give the same sound.
+package glicolvm
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"strconv"
+	"strings"
+	"unsafe"
+
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
+)
+
+// The glicol workflow builds this file from glicol/ and commits it.
+//
+//go:embed glicol.wasm.gz
+var glicolGz []byte
+
+// Error is code Glicol refused. What was playing carries on.
+type Error struct {
+	Line, Col int // from 1; 0 when the error has no place in the code
+	Text      string
+}
+
+func (e *Error) Error() string {
+	if e.Line > 0 {
+		return fmt.Sprintf("line %d, column %d: %s", e.Line, e.Col, e.Text)
+	}
+	return e.Text
+}
+
+// VM is one Glicol engine. It is not safe for use from several goroutines
+// at once.
+type VM struct {
+	ctx context.Context
+	rt  wazero.Runtime
+	mod api.Module
+
+	alloc, free, update, errPtr, process, setBPM, addSample    api.Function
+	clear, waitBar, generation, chainCount, namesPtr, namesLen api.Function
+	tapsPtr                                                    api.Function
+
+	block int // frames in one of Glicol's blocks
+
+	// The last block made, and how much of it has been taken: mix is the
+	// whole sound, taps each heard chain's own, in the order of names.
+	mix   []float32
+	taps  [][]float32
+	names []string
+	pos   int // frames of the block already taken
+	have  bool
+	gen   uint32
+	taken uint32 // how many times new code has been taken in
+
+	out    [][]float32 // Chains' buffers, kept between calls
+	outFor []string
+
+	notNumbers int64
+}
+
+// Options are what an engine starts with.
+type Options struct {
+	SampleRate int     // frames a second
+	BPM        float64 // beats a minute; Glicol's seq plays one bar of four beats
+	Seed       uint32  // for noise and choose
+	// CacheDir, when set, keeps the compiled engine so later starts are
+	// quick.
+	CacheDir string
+}
+
+// New starts an engine with no code and no samples.
+func New(ctx context.Context, o Options) (*VM, error) {
+	zr, err := gzip.NewReader(bytes.NewReader(glicolGz))
+	if err != nil {
+		return nil, err
+	}
+	wasm, err := io.ReadAll(zr)
+	if err != nil {
+		return nil, err
+	}
+	cfg := wazero.NewRuntimeConfig()
+	if o.CacheDir != "" {
+		if cache, err := wazero.NewCompilationCacheWithDir(o.CacheDir); err == nil {
+			cfg = cfg.WithCompilationCache(cache)
+		}
+	}
+	rt := wazero.NewRuntimeWithConfig(ctx, cfg)
+	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt); err != nil {
+		rt.Close(ctx)
+		return nil, err
+	}
+	// No arguments, environment, files, or real clock or randomness: wazero's
+	// defaults for those are fixed, which is what keeps renders the same.
+	mod, err := rt.InstantiateWithConfig(ctx, wasm, wazero.NewModuleConfig().WithName("glicol"))
+	if err != nil {
+		rt.Close(ctx)
+		return nil, err
+	}
+	v := &VM{ctx: ctx, rt: rt, mod: mod}
+	for name, f := range map[string]*api.Function{
+		"gl_alloc": &v.alloc, "gl_free": &v.free, "gl_update": &v.update, "gl_error": &v.errPtr,
+		"gl_process": &v.process, "gl_set_bpm": &v.setBPM, "gl_add_sample": &v.addSample,
+		"gl_clear": &v.clear, "gl_wait_for_bar": &v.waitBar, "gl_generation": &v.generation,
+		"gl_chain_count": &v.chainCount, "gl_chain_names": &v.namesPtr, "gl_chain_names_len": &v.namesLen,
+		"gl_taps": &v.tapsPtr,
+	} {
+		if *f = mod.ExportedFunction(name); *f == nil {
+			rt.Close(ctx)
+			return nil, fmt.Errorf("glicol engine has no %s", name)
+		}
+	}
+	if _, err := mod.ExportedFunction("gl_init").Call(ctx, uint64(o.SampleRate), api.EncodeF32(float32(o.BPM)), uint64(o.Seed)); err != nil {
+		rt.Close(ctx)
+		return nil, err
+	}
+	r, err := mod.ExportedFunction("gl_block").Call(ctx)
+	if err != nil || r[0] == 0 {
+		rt.Close(ctx)
+		return nil, errors.Join(errors.New("glicol engine gave no block size"), err)
+	}
+	v.block = int(r[0])
+	return v, nil
+}
+
+// Close ends the engine.
+func (v *VM) Close() error { return v.rt.Close(v.ctx) }
+
+// Block is how many frames Glicol renders at a time. A change of code or
+// tempo is heard from the start of the next block.
+func (v *VM) Block() int { return v.block }
+
+// put copies b into the engine's memory. The caller frees it.
+func (v *VM) put(b []byte) (ptr uint32, err error) {
+	r, err := v.alloc.Call(v.ctx, uint64(len(b)))
+	if err != nil {
+		return 0, err
+	}
+	ptr = uint32(r[0])
+	if !v.mod.Memory().Write(ptr, b) {
+		return 0, errors.New("glicol engine is out of memory")
+	}
+	return ptr, nil
+}
+
+// Update gives Glicol new code. Code it cannot play is refused with an
+// *Error, and what was playing carries on.
+func (v *VM) Update(code string) error {
+	ptr, err := v.put([]byte(code))
+	if err != nil {
+		return err
+	}
+	defer v.free.Call(v.ctx, uint64(ptr), uint64(len(code)))
+	r, err := v.update.Call(v.ctx, uint64(ptr), uint64(len(code)))
+	if err != nil {
+		return err
+	}
+	n := uint32(r[0])
+	if n == 0 {
+		return nil
+	}
+	p, err := v.errPtr.Call(v.ctx)
+	if err != nil {
+		return err
+	}
+	msg, ok := v.mod.Memory().Read(uint32(p[0]), n)
+	if !ok {
+		return errors.New("glicol refused the code and gave no reason")
+	}
+	parts := strings.SplitN(string(msg), "\t", 3)
+	if len(parts) != 3 {
+		return &Error{Text: string(msg)}
+	}
+	line, _ := strconv.Atoi(parts[0])
+	col, _ := strconv.Atoi(parts[1])
+	return &Error{Line: line, Col: col, Text: parts[2]}
+}
+
+// SetBPM changes the tempo from the next block.
+func (v *VM) SetBPM(bpm float64) error {
+	_, err := v.setBPM.Call(v.ctx, api.EncodeF32(float32(bpm)))
+	return err
+}
+
+// AddSample makes a sample playable by name (sp \name). right is nil for
+// a mono sample. Glicol keeps its own copy for as long as the engine runs.
+func (v *VM) AddSample(name string, left, right []float32, sampleRate int) error {
+	if len(left) < 4 || (right != nil && len(right) != len(left)) {
+		return fmt.Errorf("sample %s: too short, or its channels differ in length", name)
+	}
+	// Glicol holds a stereo sample as the left channel, then the right.
+	data, channels := left, 1
+	if right != nil {
+		data, channels = make([]float32, 0, 2*len(left)), 2
+		data = append(append(data, left...), right...)
+	}
+	np, err := v.put([]byte(name))
+	if err != nil {
+		return err
+	}
+	defer v.free.Call(v.ctx, uint64(np), uint64(len(name)))
+	raw := unsafe.Slice((*byte)(unsafe.Pointer(&data[0])), 4*len(data)) // wasm is little-endian, as every target of ours is
+	dp, err := v.put(raw)
+	if err != nil {
+		return err
+	}
+	defer v.free.Call(v.ctx, uint64(dp), uint64(len(raw)))
+	r, err := v.addSample.Call(v.ctx, uint64(np), uint64(len(name)), uint64(dp), uint64(len(data)), uint64(channels), uint64(sampleRate))
+	if err != nil {
+		return err
+	}
+	if r[0] != 0 {
+		return fmt.Errorf("glicol would not take the sample %s", name)
+	}
+	return nil
+}
+
+// floats reads n 32-bit floats from the engine's memory into dst, playing
+// as silence any that is not a number: Glicol can give those (a note far out
+// of range does it), and they must never reach a mixer or a loudspeaker.
+func (v *VM) floats(dst []float32, ptr uint32) error {
+	raw, ok := v.mod.Memory().Read(ptr, uint32(4*len(dst)))
+	if !ok {
+		return errors.New("glicol engine gave no sound")
+	}
+	for i := range dst {
+		x := math.Float32frombits(uint32(raw[4*i]) | uint32(raw[4*i+1])<<8 | uint32(raw[4*i+2])<<16 | uint32(raw[4*i+3])<<24)
+		if x != x || x > math.MaxFloat32 || x < -math.MaxFloat32 {
+			x = 0
+			v.notNumbers++
+		}
+		dst[i] = x
+	}
+	return nil
+}
+
+// next renders one block: the mix, and each heard chain's own sound.
+func (v *VM) next() error {
+	r, err := v.process.Call(v.ctx)
+	if err != nil {
+		return err
+	}
+	if v.mix == nil {
+		v.mix = make([]float32, 2*v.block)
+	}
+	if err := v.floats(v.mix, uint32(r[0])); err != nil {
+		return err
+	}
+	g, err := v.generation.Call(v.ctx)
+	if err != nil {
+		return err
+	}
+	if uint32(g[0]) != v.gen || !v.have {
+		if v.have && uint32(g[0])-v.gen < 0x10000 {
+			v.taken++
+		}
+		v.gen = uint32(g[0])
+		if err := v.readNames(); err != nil {
+			return err
+		}
+	}
+	if len(v.names) > 0 {
+		p, err := v.tapsPtr.Call(v.ctx)
+		if err != nil {
+			return err
+		}
+		for c := range v.names {
+			if err := v.floats(v.taps[c], uint32(p[0])+uint32(c*8*v.block)); err != nil {
+				return err
+			}
+		}
+	}
+	v.pos, v.have = 0, true
+	return nil
+}
+
+// readNames reads which chains are heard.
+func (v *VM) readNames() error {
+	n, err := v.namesLen.Call(v.ctx)
+	if err != nil {
+		return err
+	}
+	v.names = v.names[:0]
+	if n[0] > 0 {
+		p, err := v.namesPtr.Call(v.ctx)
+		if err != nil {
+			return err
+		}
+		b, ok := v.mod.Memory().Read(uint32(p[0]), uint32(n[0]))
+		if !ok {
+			return errors.New("glicol engine gave no chain names")
+		}
+		v.names = strings.Split(string(b), "\n")
+	}
+	for len(v.taps) < len(v.names) {
+		v.taps = append(v.taps, make([]float32, 2*v.block))
+	}
+	return nil
+}
+
+// Read fills dst with the whole sound, interleaved stereo, as many frames
+// as it holds. Glicol renders whole blocks; what dst does not take is kept
+// for the next call.
+func (v *VM) Read(dst []float32) error {
+	for len(dst) > 0 {
+		if !v.have || v.pos == v.block {
+			if err := v.next(); err != nil {
+				return err
+			}
+		}
+		n := copy(dst, v.mix[2*v.pos:])
+		dst, v.pos = dst[n:], v.pos+n/2
+	}
+	return nil
+}
+
+// Chains renders the next n frames and gives each heard chain's own sound:
+// a name and 2n interleaved samples each. The chains add up to what Read
+// would have given. A chain that begins or ends inside these frames is
+// silent for the rest of them. The slices are written again by the next
+// call.
+func (v *VM) Chains(n int) (names []string, bufs [][]float32, err error) {
+	v.outFor = v.outFor[:0]
+	slot := func(name string) []float32 {
+		for i, o := range v.outFor {
+			if o == name {
+				return v.out[i]
+			}
+		}
+		v.outFor = append(v.outFor, name)
+		k := len(v.outFor) - 1
+		if len(v.out) <= k {
+			v.out = append(v.out, nil)
+		}
+		if cap(v.out[k]) < 2*n {
+			v.out[k] = make([]float32, 2*n)
+		}
+		v.out[k] = v.out[k][:2*n]
+		clear(v.out[k])
+		return v.out[k]
+	}
+	for at := 0; at < n; {
+		if !v.have || v.pos == v.block {
+			if err := v.next(); err != nil {
+				return nil, nil, err
+			}
+		}
+		take := min(n-at, v.block-v.pos)
+		for c, name := range v.names {
+			copy(slot(name)[2*at:2*(at+take)], v.taps[c][2*v.pos:])
+		}
+		at, v.pos = at+take, v.pos+take
+	}
+	return v.outFor, v.out[:len(v.outFor)], nil
+}
+
+// Pending is how many frames of the last block have not been taken yet: a
+// change made now is heard no sooner than that many frames from now.
+func (v *VM) Pending() int {
+	if !v.have {
+		return 0
+	}
+	return v.block - v.pos
+}
+
+// Taken is how many times new code has been taken in and is now what
+// plays. With WaitForBar that is later than Update.
+func (v *VM) Taken() uint32 { return v.taken }
+
+// NotNumbers is how many samples so far Glicol gave that were not numbers
+// (infinite, or NaN) and were played as silence.
+func (v *VM) NotNumbers() int64 { return v.notNumbers }
+
+// WaitForBar says when new code is taken in while other code plays: at the
+// next bar line of Glicol's clock, so a new seq starts in step with those
+// playing (Glicol's own way), or with the next block.
+func (v *VM) WaitForBar(wait bool) error {
+	var w uint64
+	if wait {
+		w = 1
+	}
+	_, err := v.waitBar.Call(v.ctx, w)
+	return err
+}
+
+// Clear forgets the code and starts Glicol's clock again, keeping the
+// tempo and the samples.
+func (v *VM) Clear() error {
+	_, err := v.clear.Call(v.ctx)
+	v.have, v.names = false, v.names[:0]
+	return err
+}
