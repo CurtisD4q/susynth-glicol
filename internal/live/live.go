@@ -11,6 +11,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -261,6 +262,12 @@ func (s *Seq) tick() {
 	if n := s.feed.takeSilenced(); n > 0 {
 		s.note(Note{Kind: "log", Warn: true, Text: fmt.Sprintf("Glicol gave %d samples that were not numbers (a note far out of range does it); they were played as silence", n)})
 	}
+	if why, n := s.feed.takeSendErr(); n > 0 {
+		if n > 1 {
+			why += fmt.Sprintf(" (and %d more)", n-1)
+		}
+		s.note(Note{Kind: "log", Warn: true, Text: "OSC /glicol: " + why})
+	}
 }
 
 // crashed is Glicol itself failing while it played: the sound stops, and a
@@ -343,10 +350,75 @@ func (s *Seq) flushPending() {
 	}
 }
 
-// ExternalCue does nothing: a cue from outside (an OSC or MIDI message) has
-// nothing in Glicol's language to wait for it. MIDI still works for learnt
-// knobs.
-func (s *Seq) ExternalCue(path string, args []string) error { return nil }
+// ExternalCue takes a message from outside. Glicol has nothing to wait for
+// a cue, so the OSC messages it takes set numbers in the code as it plays,
+// at /glicol:
+//
+//	/glicol CHAIN NODE PARAM VALUE
+//	/glicol/CHAIN/NODE/PARAM VALUE
+//	/glicol/CHAIN VALUE              (its first node's first number)
+//
+// NODE counts the chain's nodes from 0, PARAM the node's numbers from 0,
+// and CHAIN may leave out its ~. With `~amp: sig 0.5` in the code,
+// /glicol/amp 0.2 turns it down. Anything else, and MIDI (whose learnt
+// knobs move the faders), is not for Glicol and is let be.
+func (s *Seq) ExternalCue(path string, args []string) error {
+	snd, ok, err := glicolMessage(path, args)
+	if err != nil {
+		s.note(Note{Kind: "log", Warn: true, Text: "OSC " + err.Error()})
+	}
+	if !ok || err != nil {
+		return err
+	}
+	s.feed.send(snd)
+	return nil
+}
+
+// glicolMessage reads an OSC message for Glicol, as ExternalCue takes it:
+// its path is /osc:FROM/ADDRESS. ok is false for one that is not.
+func glicolMessage(path string, args []string) (send, bool, error) {
+	rest, isOSC := strings.CutPrefix(path, "/osc:")
+	if !isOSC {
+		return send{}, false, nil
+	}
+	i := strings.IndexByte(rest, '/')
+	if i < 0 {
+		return send{}, false, nil
+	}
+	addr := rest[i:]
+	if addr != "/glicol" && !strings.HasPrefix(addr, "/glicol/") {
+		return send{}, false, nil
+	}
+	for i, a := range args {
+		args[i] = strings.Trim(a, `"':`)
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(addr, "/glicol"), "/"), "/")
+	if parts[0] == "" {
+		parts = nil
+	}
+	words := append(parts, args...)
+	var s send
+	switch len(words) {
+	case 2: // chain value
+		s.chain = words[0]
+	case 4: // chain node param value
+		s.chain = words[0]
+		var err1, err2 error
+		s.node, err1 = strconv.Atoi(words[1])
+		s.param, err2 = strconv.Atoi(words[2])
+		if err1 != nil || err2 != nil || s.node < 0 || s.param < 0 {
+			return send{}, true, fmt.Errorf("%s: the node and the number's place are counted 0, 1, 2…", addr)
+		}
+	default:
+		return send{}, true, fmt.Errorf("%s: Glicol takes a chain and a value (/glicol/amp 0.5), or a chain, node, place and value", addr)
+	}
+	v, err := strconv.ParseFloat(words[len(words)-1], 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return send{}, true, fmt.Errorf("%s: %q is not a number", addr, words[len(words)-1])
+	}
+	s.value = v
+	return s, true, nil
+}
 
 // panNumber is the one way known to make Glicol 0.13.5 fail outright.
 var panNumber = regexp.MustCompile(`\bpan\s+[-+]?[0-9.]`)

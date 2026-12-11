@@ -15,7 +15,10 @@ is wrong with code in plain words, and its Sounds, Help and Settings pages are G
 Glicol's `sp` plays Sonic Pi's samples, which come with the program (`sp \bd_haus`), and
 the banks in your samples folder (`sp \mybank`, `sp \mybank_2` for its third file). With
 Link on, the first run starts on the session's bar line. The piano roll shows every note
-Glicol's `seq` nodes play, and `susynth-glicol midi` writes them to a MIDI file.
+Glicol's `seq` nodes play, and `susynth-glicol midi` writes them to a MIDI file. The
+same notes can go to a MIDI output and to SuperDirt as they play; `~input` brings live
+audio into the code; and OSC messages (`/glicol/amp 0.2`) move numbers in the code as
+it plays.
 
 ```sh
 make build

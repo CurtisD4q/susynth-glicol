@@ -53,6 +53,13 @@ type VM struct {
 	alloc, free, update, errPtr, process, setBPM, addSample    api.Function
 	clear, waitBar, generation, chainCount, namesPtr, namesLen api.Function
 	tapsPtr, noteCount, notesPtr, voicesPtr, voicesLen         api.Function
+	inputPtr, send                                             api.Function
+
+	// input, when set, gives each block's input (interleaved stereo, one
+	// block of frames) for ~input; planar is the block as Glicol takes it
+	input  func(dst []float32)
+	inBuf  []float32
+	planar []byte
 
 	block int // frames in one of Glicol's blocks
 
@@ -150,6 +157,7 @@ func New(ctx context.Context, o Options) (*VM, error) {
 		"gl_chain_count": &v.chainCount, "gl_chain_names": &v.namesPtr, "gl_chain_names_len": &v.namesLen,
 		"gl_taps": &v.tapsPtr, "gl_note_count": &v.noteCount, "gl_notes": &v.notesPtr,
 		"gl_voices": &v.voicesPtr, "gl_voices_len": &v.voicesLen,
+		"gl_input": &v.inputPtr, "gl_send": &v.send,
 	} {
 		if *f = mod.ExportedFunction(name); *f == nil {
 			rt.Close(ctx)
@@ -282,6 +290,11 @@ func (v *VM) floats(dst []float32, ptr uint32) error {
 
 // next renders one block: the mix, and each heard chain's own sound.
 func (v *VM) next() error {
+	if v.input != nil {
+		if err := v.writeInput(); err != nil {
+			return err
+		}
+	}
 	r, err := v.process.Call(v.ctx)
 	if err != nil {
 		return err
@@ -320,6 +333,70 @@ func (v *VM) next() error {
 		}
 	}
 	v.pos, v.have = 0, true
+	return nil
+}
+
+// SetInput gives the engine what ~input plays: before each block, in
+// takes one block of interleaved stereo frames. nil: silence.
+func (v *VM) SetInput(in func(dst []float32)) {
+	v.input = in
+	if in == nil && v.inBuf != nil {
+		clear(v.inBuf)
+		v.writeInput() // silence from the next block
+	}
+}
+
+// writeInput puts the next block's input where Glicol reads it.
+func (v *VM) writeInput() error {
+	if v.inBuf == nil {
+		v.inBuf, v.planar = make([]float32, 2*v.block), make([]byte, 8*v.block)
+	}
+	if v.input != nil {
+		v.input(v.inBuf)
+	}
+	for i := range v.block {
+		for c := range 2 {
+			x := v.inBuf[2*i+c]
+			if x != x || x > 1e6 || x < -1e6 {
+				x = 0
+			}
+			b := math.Float32bits(x)
+			o := 4 * (c*v.block + i)
+			v.planar[o], v.planar[o+1], v.planar[o+2], v.planar[o+3] = byte(b), byte(b>>8), byte(b>>16), byte(b>>24)
+		}
+	}
+	p, err := v.inputPtr.Call(v.ctx)
+	if err != nil {
+		return err
+	}
+	if !v.mod.Memory().Write(uint32(p[0]), v.planar) {
+		return errors.New("glicol engine took no input")
+	}
+	return nil
+}
+
+// Send sets number param (0 is the first) of node (0 is the first) of a
+// chain while it plays, as Glicol's own messages do. The code is not
+// changed: the number lasts until the code sets that node again.
+func (v *VM) Send(chain string, node, param int, value float64) error {
+	msg := fmt.Sprintf("%s,%d,%d,%g", chain, node, param, value)
+	ptr, err := v.put([]byte(msg))
+	if err != nil {
+		return err
+	}
+	defer v.free.Call(v.ctx, uint64(ptr), uint64(len(msg)))
+	r, err := v.send.Call(v.ctx, uint64(ptr), uint64(len(msg)))
+	if err != nil {
+		return err
+	}
+	if n := uint32(r[0]); n > 0 {
+		e, _ := v.errPtr.Call(v.ctx)
+		b, ok := v.mod.Memory().Read(uint32(e[0]), n)
+		if !ok {
+			return errors.New("glicol refused the message")
+		}
+		return errors.New(string(b))
+	}
 	return nil
 }
 

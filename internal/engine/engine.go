@@ -824,7 +824,9 @@ func (e *Engine) renderVoice(i int) {
 }
 
 func (e *Engine) mixVoices(mix []float32, n int) {
-	chainNames, chainBufs := e.takeChains(n)
+	// live input first: Glicol's ~input plays it in the same block
+	in := e.takeInput(n)
+	chainNames, chainBufs := e.takeChains(n, in)
 	solo := e.anySolo()
 	type gainRamp struct{ from, to float32 }
 	gains := map[int]gainRamp{auditionTrack: {1, 1}}
@@ -855,7 +857,6 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 	// loops an effect listens to (sidechain:) are also kept as they play,
 	// before mute, solo and the stem being rendered: a muted kick still ducks
 	keyed := e.keyedTracks(n)
-	in := e.takeInput(n)
 	for _, v := range e.voices {
 		if v.WantsInput() {
 			v.SetInput(in)
@@ -922,7 +923,8 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 	e.voices = live
 	for c, name := range chainNames {
 		out, t := chainBufs[c], e.tracks[name]
-		if t == nil || len(out) < 2*n {
+		// with the internal synth off, only the outputs (MIDI, OSC) play
+		if t == nil || len(out) < 2*n || !e.internal {
 			continue
 		}
 		gr := gains[t.id]

@@ -3,6 +3,7 @@ package engine
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 // toneFeed plays one chain: a steady value, so levels are easy to read.
@@ -145,5 +146,85 @@ func TestChainNotesReachTheRoll(t *testing.T) {
 	}
 	if v.Span.Empty() || len(v.Span.Drums) != 2 {
 		t.Errorf("the roll's span: %+v", v.Span)
+	}
+}
+
+// A chain's notes go to the outputs too: pitched notes by number with
+// their synth's length, drums by name. With the internal synth off the
+// chains are not heard, and the notes still go out.
+func TestChainNotesReachTheOutputs(t *testing.T) {
+	e := New()
+	e.SetBPM(120)
+	rec := &recorder{}
+	e.SetOutputs([]Output{rec})
+	e.SetInternal(false)
+	e.mu.Lock()
+	e.wallBegin, e.samplesAtBegin = time.Now(), 0
+	e.mu.Unlock()
+	f := &noteFeed{toneFeed: toneFeed{names: []string{"lead", "drums"}, level: 0.5}, plays: []Played{
+		{Chain: "lead", At: 1000, Note: 60.2, Voice: "sawsynth", Length: 0.25},
+		{Chain: "drums", At: 2000, Voice: "sp:808cp"},
+	}}
+	e.SetChains(f)
+	e.Play()
+	var out []float32
+	for range 20 {
+		out = e.Render(480)
+	}
+	var notes []Event
+	for _, ev := range rec.evs {
+		if ev.Kind == KindNote {
+			notes = append(notes, ev)
+		}
+	}
+	if len(notes) != 2 {
+		t.Fatalf("notes out: %+v", notes)
+	}
+	if n := notes[0]; n.Word != "60" || n.Params.Wave != "saw" || n.Dur != 250*time.Millisecond || n.Track == 0 {
+		t.Errorf("the lead's note: %+v", n)
+	}
+	if n := notes[1]; n.Word != "808cp" || n.Track == notes[0].Track {
+		t.Errorf("the clap: %+v", n)
+	}
+	if gap := notes[1].At.Sub(notes[0].At); gap != time.Duration(1000)*time.Second/SampleRate {
+		t.Errorf("the notes are %v apart, want 1000 samples", gap)
+	}
+	if p := peakOf(out); p > 1e-6 {
+		t.Errorf("internal synth off, but the chains are heard: %v", p)
+	}
+}
+
+func peakOf(s []float32) (p float32) {
+	for _, x := range s {
+		p = max(p, x, -x)
+	}
+	return p
+}
+
+// A feed that takes live input gets each block's, before its chains.
+type inputFeed struct {
+	toneFeed
+	got []float32
+}
+
+func (f *inputFeed) TakeInput(in []float32) { f.got = append(f.got, in...) }
+
+type steadyInput float32
+
+func (s steadyInput) Take(dst []float32) {
+	for i := range dst {
+		dst[i] = float32(s)
+	}
+}
+
+func TestChainsTakeTheInput(t *testing.T) {
+	e := New()
+	f := &inputFeed{toneFeed: toneFeed{names: []string{"o"}}}
+	e.SetChains(f)
+	e.SetInput(steadyInput(0.25))
+	e.Play()
+	e.Render(480)
+	if len(f.got) != 960 || f.got[0] != 0.25 || f.got[959] != 0.25 {
+		t.Fatalf("the feed got %d samples of input", len(f.got))
 	}
 }

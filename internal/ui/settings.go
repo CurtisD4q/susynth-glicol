@@ -49,12 +49,9 @@ const (
 
 type settingRow struct{ label, hint string }
 
-// hiddenSettings are susynth's settings for what Glicol does not do: notes
-// sent to other synths, plug-ins, samples, live input and the piano roll.
-// Their values are kept in the config file; the page does not show them.
-var hiddenSettings = map[int]bool{
-	setInput: true, setInternal: true, setOSC: true, setOSCAddr: true, setOSCIn: true,
-}
+// hiddenSettings are settings the page does not show. Their values are
+// kept in the config file.
+var hiddenSettings = map[int]bool{}
 
 // shownSettings are the settings on the page, in order.
 func shownSettings() []int {
@@ -73,18 +70,18 @@ var settingRows = [numSettings]settingRow{
 	setOutDelay:    {"Output delay", "how late this output plays what susynth-glicol gives it: raise it if the beat is heard after the bar counter moves, lower it if before · ←→ 5 ms · Enter: tap Space along to clicks and it is worked out"},
 	setLowBuffer:   {"Low-latency buffer", "for the lowlatency output: how much sound it keeps in hand · smaller is heard sooner (for playing live input through), larger drops out less · 40 ms was all but clean on the machines it was tried on; 10 ms dropped out every second"},
 	setRealtime:    {"Real-time priority", "whether the sound runs ahead of other programs, so the screen or a browser cannot hold it up · Enter shows the one-line fix (Linux; then start susynth-glicol again)"},
-	setInput:       {"Audio input", "live input for sound_in, live_audio and record_input, from the system's default input · it holds as little in hand as this machine allows"},
+	setInput:       {"Audio input", "live input from the system's default input, for ~input in the code (o: ~input >> lpf 800.0 1.0) · it holds as little in hand as this machine allows"},
 	setTempo:       {"Tempo (BPM)", "the tempo of a set that does not say one in a // bpm comment; Glicol's bars, the bar counter and MIDI clock follow it"},
 	setLink:        {"Link", "keep time with Ableton Live, Bitwig, Sonic Pi and other Link programs on your network: Glicol plays at the session's tempo, and the first run starts on its bar line"},
 	setLinkStart:   {"Link start/stop", "start and stop with the other Link programs that share theirs"},
 	setLinkQuantum: {"Link bar length", "beats in the bar you share with the others: your first run waits for a multiple of it (4 unless the others use another)"},
 	setLinkOffset:  {"Link offset", "milliseconds: raise it if you are heard late beside the others, lower it if early (it makes up for delay that cannot be measured, such as wireless speakers)"},
 	setChangeOn:    {"Changes heard", "next bar: Glicol's way, so a new seq is in step with the others; at once: within a few milliseconds"},
-	setInternal:    {"Internal synth", "off = only OSC/MIDI devices make sound (events still flow)"},
-	setOSC:         {"OSC → SuperDirt", "send every note to SuperDirt as /dirt/play bundles over UDP"},
+	setInternal:    {"Internal synth", "off = Glicol is not heard here: only the MIDI output and SuperDirt play its notes"},
+	setOSC:         {"OSC → SuperDirt", "send every note Glicol's seqs play to SuperDirt, as /dirt/play bundles over UDP"},
 	setOSCAddr:     {"OSC address", "Enter to edit host:port (SuperDirt default 127.0.0.1:57120)"},
-	setOSCIn:       {"OSC in", "take OSC messages from this computer as cues: sync \"/osc*/trigger\" · Enter to set the port (Sonic Pi's is 4560)"},
-	setMidiDev:     {"MIDI output", "where MIDI clock goes: ←→ cycle detected devices · Enter to type a device path, e.g. /dev/snd/midiC1D0"},
+	setOSCIn:       {"OSC in", "take OSC messages from this computer: /glicol/amp 0.5 sets the first number of ~amp as it plays · Enter to set the port (Sonic Pi's is 4560)"},
+	setMidiDev:     {"MIDI output", "where the notes Glicol's seqs play, and MIDI clock, go: one channel per track, drums on 10 · ←→ cycle detected devices · Enter to type a device path, e.g. /dev/snd/midiC1D0"},
 	setMidiClock:   {"MIDI clock", "send clock, start and stop to the MIDI output, so external gear follows the tempo"},
 	setMidiIn:      {"MIDI input", "knobs for MIDI learn on the Mixer · ←→ all devices, one, or off · Enter to type a path"},
 	setMidiLearn:   {"MIDI learn", "knobs tied to faders: press l on a Mixer strip, then move the knob · Enter forgets them all"},

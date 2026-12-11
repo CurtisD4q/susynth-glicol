@@ -216,6 +216,11 @@ and
 .B hh
 a drum.
 .TP
+.B "o: ~input >> lpf 800.0 1.0"
+Live input, from the system's default input, through Glicol: turn on
+.B Audio input
+in Settings first.
+.TP
 .B "// bpm 140"
 The tempo, in a comment on a line of its own: Glicol has no word for it. A set
 without one plays at the tempo in Settings (120 to begin with).
@@ -235,6 +240,26 @@ with
 Glicol 0.13.5 fails on
 .B pan
 with a number, so that is refused.
+.SH OTHER SYNTHS, AND MESSAGES IN
+The notes Glicol's
+.B seq
+nodes play can go out as they are heard: to a MIDI output (one channel for each
+track, drums on channel 10) and to SuperDirt as OSC. With the internal synth off
+(Settings), only they play.
+.PP
+With
+.B OSC in
+on, OSC messages sent to the port it names set numbers in the code while it
+plays.
+.B "/glicol/amp 0.2"
+sets the first number of the chain
+.BR ~amp ;
+.B "/glicol/f/1/0 900"
+sets number 0 of node 1 of
+.B ~f
+(both counted from 0);
+.B "/glicol ~f 1 0 900"
+is the same. The number lasts until the code sets that node again.
 .SH PLAYING WITH OTHERS
 With Link on (Settings), susynth\-glicol keeps the tempo of Ableton Live, Bitwig,
 Sonic Pi and other Link programs on the network, and the first run waits for the

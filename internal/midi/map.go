@@ -49,6 +49,10 @@ func NoteFor(word string, track int) (note, channel int, ok bool) {
 		}
 		return n, ch, true
 	}
+	// a sample named for a drum (bd_haus, drum_snare_hard, 808cp)
+	if n, found := drumNote(name); found {
+		return n, DrumChannel, true
+	}
 	return 0, 0, false
 }
 
