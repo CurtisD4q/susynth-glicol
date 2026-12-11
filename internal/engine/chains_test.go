@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/susynth/susynth-glicol/internal/plugin"
+	"github.com/susynth/susynth-glicol/internal/synth"
+	"github.com/susynth/susynth-glicol/internal/synth/sfztest"
 )
 
 // toneFeed plays one chain: a steady value, so levels are easy to read.
@@ -295,5 +297,114 @@ func TestChainsPlayPlugins(t *testing.T) {
 	}
 	if v := e.Snapshot(); len(v.Tracks[0].FX) != 1 || v.Tracks[0].FX[0] != "Halve" {
 		t.Errorf("the track lists its effect: %+v", v.Tracks[0].FX)
+	}
+}
+
+// clickFeed plays one click on every chain, at sample at.
+type clickFeed struct {
+	names []string
+	at    int64
+	bufs  [][]float32
+}
+
+func (f *clickFeed) Chains(from int64, n int) ([]string, [][]float32) {
+	f.bufs = f.bufs[:0]
+	for range f.names {
+		b := make([]float32, 2*n)
+		if f.at >= from && f.at < from+int64(n) {
+			i := int(f.at - from)
+			b[2*i], b[2*i+1] = 0.5, 0.5
+		}
+		f.bufs = append(f.bufs, b)
+	}
+	return f.names, f.bufs
+}
+
+// lateFX is an effect that gives its sound out frames late, unchanged.
+type lateFX struct {
+	*fakeHost
+	frames int
+	held   []float32
+}
+
+func (h *lateFX) WantFX(string) {}
+func (h *lateFX) Process(name string, buf, _ []float32) bool {
+	if h.status[name] != plugin.Ready {
+		return false
+	}
+	if h.held == nil {
+		h.held = make([]float32, 2*h.frames)
+	}
+	all := append(h.held, buf...)
+	copy(buf, all[:len(buf)])
+	h.held = append([]float32(nil), all[len(buf):]...)
+	return true
+}
+func (h *lateFX) Latency(string) int { return h.frames }
+
+// A chain through an effect that is late holds every chain back to meet
+// it: the clicks the two chains play together are heard together, that
+// much later, and the engine knows the sound is that much later.
+func TestLateEffectsKeepTheChainsTogether(t *testing.T) {
+	heard := func(effects []string) ([]int, int64) {
+		host := &lateFX{fakeHost: newFakeHost(), frames: 100}
+		host.status["Late"] = plugin.Ready
+		e := New()
+		e.SetPlugins(host)
+		e.SetChains(&clickFeed{names: []string{"dry", "wet"}, at: 2000})
+		e.SetChainPlugs(map[string]ChainPlug{"wet": {Effects: effects}})
+		e.Play()
+		var out []float32
+		for range 10 {
+			out = append(out, e.Render(480)...)
+		}
+		var at []int
+		for i := 0; i < len(out)/2; i++ {
+			if out[2*i] != 0 {
+				at = append(at, i)
+			}
+		}
+		return at, e.mixLate()
+	}
+	on, lateOn := heard(nil)
+	at, late := heard([]string{"Late"})
+	if len(on) != 1 || len(at) != 1 || at[0] != on[0]+100 {
+		t.Fatalf("the clicks are heard at %v, and at %v without the effect: want one place, 100 later", at, on)
+	}
+	if late-lateOn != 100 {
+		t.Errorf("the engine reckons the sound %d frames later, want 100", late-lateOn)
+	}
+}
+
+// A chain on an SFZ instrument goes through its effects too.
+func TestSFZChainsGoThroughTheirEffects(t *testing.T) {
+	file, err := sfztest.Write(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := synth.LoadSFZ(990, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peakWith := func(effects []string) float32 {
+		host := halveFX{newFakeHost()}
+		host.status["Halve"] = plugin.Ready
+		e := New()
+		e.SetBPM(120)
+		e.SetPlugins(host)
+		e.SetSFZWait(true)
+		f := &noteFeed{toneFeed: toneFeed{names: []string{"keys"}, level: 0.9}, plays: []Played{{Chain: "keys", At: 480, Note: 69, Voice: "sawsynth", Length: 0.3}}}
+		e.SetChains(f)
+		e.SetChainPlugs(map[string]ChainPlug{"keys": {SFZ: z, Effects: effects}})
+		e.Play()
+		var out []float32
+		for range 40 {
+			out = append(out, e.Render(480)...)
+		}
+		return peakOf(out)
+	}
+	dry, wet := peakWith(nil), peakWith([]string{"Halve"})
+	if dry < 0.1 || math.Abs(float64(wet/dry)-0.5) > 0.02 {
+		t.Errorf("the SFZ chain peaks at %v alone and %v through a halving, want half", dry, wet)
 	}
 }

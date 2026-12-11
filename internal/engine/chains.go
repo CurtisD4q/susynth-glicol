@@ -288,22 +288,47 @@ func (e *Engine) chainPluginNote(cn ChainNote, spb float64) {
 }
 
 // chainsThroughPlugins makes this block's sound for each chain that plays
-// plug-ins: its instrument's in place of Glicol's (once it is ready), then
-// through its effects. It returns the instruments it took the sound of,
-// which are not heard again by themselves. e.mu is held.
-func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, n int) map[string]bool {
+// plug-ins or an SFZ instrument: its instrument's in place of Glicol's
+// (once it is ready; an SFZ instrument's samples are in sfz, by track),
+// then through its effects. Effects that give their sound out late make
+// their chain late: every chain is then held back to meet the latest
+// (chainLate), so the chains stay in time with each other. It returns the
+// plug-in instruments it took the sound of, which are not heard again by
+// themselves. e.mu is held.
+func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, sfz map[string][]float32, n int) map[string]bool {
 	clear(e.chainPre)
-	if len(e.chainPlugs) == 0 || e.plugins == nil {
+	var fx plugin.FXHost
+	if e.plugins != nil {
+		fx, _ = e.plugins.(plugin.FXHost)
+	}
+	// how late each chain's effects make it
+	late, latest := map[string]int{}, 0
+	for _, name := range names {
+		if fx == nil {
+			break
+		}
+		l := 0
+		for _, f := range e.chainPlugs[name].Effects {
+			if e.plugins.Status(f) == plugin.Ready {
+				l += max(0, fx.Latency(f))
+			}
+		}
+		l = min(l, maxLatency)
+		late[name], latest = l, max(latest, l)
+	}
+	if latest != e.chainLate {
+		e.chainLate = latest
+	}
+	if len(e.chainPlugs) == 0 && latest == 0 {
 		return nil
 	}
 	if e.chainPre == nil {
-		e.chainPre, e.chainBuf = map[string][]float32{}, map[string][]float32{}
+		e.chainPre, e.chainBuf, e.chainHold = map[string][]float32{}, map[string][]float32{}, map[string]*pdcDelay{}
 	}
 	taken := map[string]bool{}
-	fx, _ := e.plugins.(plugin.FXHost)
 	for c, name := range names {
-		cp, ok := e.chainPlugs[name]
-		if !ok || cp.SFZ != nil || len(bufs[c]) < 2*n { // an SFZ chain is heard by its samples
+		cp, plays := e.chainPlugs[name]
+		if (!plays && latest == 0) || len(bufs[c]) < 2*n {
 			continue
 		}
 		buf := e.chainBuf[name]
@@ -320,6 +345,10 @@ func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, n int) m
 					buf[i] = out[i] * 0.8 // as a plug-in's sound is heard on a track
 				}
 			}
+		} else if cp.SFZ != nil {
+			if t := e.tracks[name]; t != nil {
+				copy(buf, sfz[name]) // its samples, already at a voice's level
+			}
 		} else {
 			for i := range buf {
 				buf[i] = bufs[c][i] * chainScale
@@ -330,6 +359,13 @@ func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, n int) m
 				fx.Process(f, buf, nil) // not ready, or late: the sound goes by unchanged
 			}
 		}
+		// held back to meet the latest chain (a change starts from silence)
+		h := e.chainHold[name]
+		if h == nil {
+			h = &pdcDelay{}
+			e.chainHold[name] = h
+		}
+		h.run(buf, latest-late[name])
 		e.chainPre[name] = buf
 	}
 	return taken
@@ -409,6 +445,31 @@ func (e *Engine) chainSFZNote(cn ChainNote, spb float64) {
 	}
 }
 
-// chainSFZ reports whether a chain plays an SFZ instrument, in place of
-// Glicol's sound. e.mu is held.
-func (e *Engine) chainSFZ(chain string) bool { return e.chainPlugs[chain].SFZ != nil }
+// sfzChainBufs readies this block's buffer for each chain that plays an
+// SFZ instrument, by its track's number, for its samples to be added to.
+// e.mu is held.
+func (e *Engine) sfzChainBufs(n int) map[int][]float32 {
+	if e.sfzOut == nil {
+		e.sfzOut = map[string][]float32{}
+	}
+	var byID map[int][]float32
+	for _, name := range e.blockChains {
+		t := e.tracks[name]
+		if e.chainPlugs[name].SFZ == nil || t == nil || t.id <= 0 {
+			delete(e.sfzOut, name)
+			continue
+		}
+		b := e.sfzOut[name]
+		if cap(b) < 2*n {
+			b = make([]float32, 2*n)
+		}
+		b = b[:2*n]
+		clear(b)
+		e.sfzOut[name] = b
+		if byID == nil {
+			byID = map[int][]float32{}
+		}
+		byID[t.id] = b
+	}
+	return byID
+}
