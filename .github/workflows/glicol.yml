@@ -7,6 +7,9 @@ name: glicol
 # can check it: the run prints its SHA-256.
 on:
   push:
+    # branches only: a tag points at code that was already built, and a
+    # commit cannot be pushed to it
+    branches: ["**"]
     paths: ["glicol/**", ".github/workflows/glicol.yml"]
   pull_request:
     paths: ["glicol/**", ".github/workflows/glicol.yml"]

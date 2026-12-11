@@ -1,8 +1,12 @@
 #!/bin/sh
-# Installs susynth on this machine: downloads the latest release for it,
-# checks it against the release's SHA256SUMS, and runs `susynth install`,
-# which puts susynth in ~/.local/bin. Nothing is left behind but the
-# installed program; run `susynth uninstall` to remove it.
+# Installs susynth-glicol on this machine: downloads the latest release for
+# it, checks it against the release's SHA256SUMS, and runs
+# `susynth-glicol install`, which puts susynth-glicol in ~/.local/bin.
+# Nothing is left behind but the installed program; run
+# `susynth-glicol uninstall` to remove it.
+#
+# The latest release is the newest full one or, while there are only
+# pre-releases, the newest pre-release.
 #
 #   sh install.sh                 for you, in ~/.local/bin
 #   sh install.sh --system        for everyone, in /usr/local (asks for sudo)
@@ -45,14 +49,18 @@ else
 	die "needs gh (logged in) or curl"
 fi
 
+# GitHub's "latest" leaves pre-releases out; while there are only
+# pre-releases, the newest of them is the one to install.
 tag=${VERSION:+v${VERSION#v}}
 if [ -z "$tag" ]; then
 	if [ $via = gh ]; then
-		tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name) || die "cannot read the latest release of $repo"
+		tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name 2>/dev/null) ||
+			tag=$(gh api "repos/$repo/releases?per_page=1" --jq '.[0].tag_name // empty') || tag=
 	else
-		tag=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
-		[ -n "$tag" ] || die "cannot read the latest release of $repo (if it is private, log in with gh auth login and run this again)"
+		tag=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
+		[ -n "$tag" ] || tag=$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=1" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
 	fi
+	[ -n "$tag" ] || die "cannot find a release of $repo (if it is private, log in with gh auth login and run this again)"
 fi
 v=${tag#v}
 archive="$name-$v-$os-$arch.tar.gz"
