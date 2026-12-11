@@ -59,6 +59,12 @@ nodes play to a Standard MIDI File: one track for each chain heard. Drums
 .RB ( bd ", " sn ", " hh ,
 and samples named for a drum) go to the drum channel, as General MIDI has them.
 .TP
+.BI bench " set.glicol"
+Time Glicol's side of a set, with no sound: starting its engine
+.RB ( \-cold :
+with nothing compiled yet), taking the code, taking it again while it plays, and
+each block of sound against the time it stands for.
+.TP
 .BI soak " set.glicol"
 Play a set live for a while, as the editor would, and report how safely: how long
 each block took against the time it had, dropouts, how long Glicol took, and
@@ -167,6 +173,16 @@ The MIDI file to write (default: the set's name with
 .TP
 .BI \-seconds " N"
 How long to export (default 30).
+.SS bench
+.TP
+.BI \-seconds " N"
+How long to run the set (default 16).
+.TP
+.BI \-step " S"
+Seconds of sound a step makes (default 0.01).
+.TP
+.B \-cold
+Start with no compiled engine on disk, as a first run does.
 .SS soak
 .TP
 .BI \-seconds " N"

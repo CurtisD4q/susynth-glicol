@@ -80,7 +80,20 @@ susynth-glicol installs beside susynth without touching it: its own name, folder
    Settings pages, the manual page; the pages that need notes put away.
 5. **Samples and sync** (done): Sonic Pi's samples and your banks for Glicol's `sp`; the
    first run starts on a Link session's bar line.
-6. **Release** and the pmin catalogue entry.
+6. **Release** (done) and the pmin catalogue entry.
+
+Then what susynth has and the first release did not, now done too:
+
+1. **Notes out of Glicol**: every note a `seq` plays, read from Glicol's engine; the piano
+   roll, and `susynth-glicol midi`.
+2. **Other gear**: the notes to a MIDI output and SuperDirt, OSC messages that set numbers
+   in the code (`/glicol/amp 0.2`), and live input through `~input`.
+3. **Plug-ins**: CLAP and VST3, played by a chain (`// lead plays Surge XT`) or taking its
+   sound (`// lead through Valhalla Room`).
+4. **SFZ instruments** on the built-in player (`// keys plays sfz piano`).
+5. **Perform**: the set list, mixing a set in, and live moves written as `// move` comments.
+6. **bench**: `susynth-glicol bench` times Glicol's side of a set. (susynth's `events`
+   prints what Ruby says, so it has nothing to do here.)
 
 ## Build from source
 
