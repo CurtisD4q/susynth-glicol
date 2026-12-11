@@ -15,6 +15,8 @@ func toolText(a *App, tool string, w, h int) []string {
 	switch tool {
 	case "tracks":
 		a.drawTracks(f, 0, 0, w, h, v, a.sidePlace())
+	case "roll":
+		a.drawRoll(f, 0, 0, w, h, v)
 	case "mixer":
 		a.drawMixer(f, w, h)
 	case "log":
@@ -157,6 +159,26 @@ func TestMixerTiny(t *testing.T) {
 	}
 }
 
+// The roll: tiny is a row a loop; short has no legend and the drums on
+// one row.
+func TestRollTinyIsARowALoop(t *testing.T) {
+	a := sizesApp(t)
+	tiny := toolText(a, "roll", 20, 4)
+	for i, want := range []string{"1dr", "2ba", "3ha", "4ke"} {
+		if !strings.HasPrefix(tiny[i], want) {
+			t.Fatalf("row %d does not start %q:\n%s", i+1, want, strings.Join(tiny, "\n"))
+		}
+	}
+	short := strings.Join(toolText(a, "roll", 60, 7), "\n")
+	if strings.Contains(short, "1 drums") {
+		t.Errorf("the short roll has a legend:\n%s", short)
+	}
+	narrow := toolText(a, "roll", 24, 20)
+	if last := narrow[len(narrow)-1]; !strings.Contains(last, "■ 1") || strings.Contains(last, "drums") {
+		t.Errorf("the narrow roll's legend should be numbers: %q", last)
+	}
+}
+
 // Code only: Alt+r 0 takes the pane off the Play page and Alt+r 1 brings
 // it back; the choice is kept.
 func TestCodeOnly(t *testing.T) {
@@ -183,9 +205,9 @@ func TestCodeOnly(t *testing.T) {
 	if a.tp.focus {
 		t.Error("Alt+c gave the keys to a pane that is not shown")
 	}
-	press(a, altKey('r'), rk('2'))
+	press(a, altKey('r'), rk('3'))
 	if a.cfg.CodeOnly || a.side != sideMixer || !strings.Contains(strings.Join(a.drawRows(110), "\n"), " mixer ") {
-		t.Fatal("Alt+r 2 did not bring the Mixer back")
+		t.Fatal("Alt+r 3 did not bring the Mixer back")
 	}
 	a.changeSetting(setPlayPage, 1, false)
 	if !a.cfg.CodeOnly || a.settingValue(setPlayPage) != "code only" {

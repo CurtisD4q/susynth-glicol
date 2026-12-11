@@ -182,12 +182,12 @@ func TestPageKeysSkipTheEditor(t *testing.T) {
 	}
 	a.page = pagePlay
 	a.handleKey(key{kind: kRune, r: 'b', alt: true})
-	if a.page != pageTracks {
-		t.Fatalf("Alt+b from Play -> page %d, want Tracks, the last page", a.page)
+	if a.page != pageRoll {
+		t.Fatalf("Alt+b from Play -> page %d, want the piano roll, the last page", a.page)
 	}
 	a.handleKey(key{kind: kRune, r: 'f', alt: true})
 	if a.page != pagePlay {
-		t.Fatalf("Alt+f from Tracks -> page %d, want Play", a.page)
+		t.Fatalf("Alt+f from the piano roll -> page %d, want Play", a.page)
 	}
 
 	// Older cycle keys still move, and never insert.

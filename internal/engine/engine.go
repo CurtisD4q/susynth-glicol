@@ -1490,6 +1490,8 @@ type RollNote struct {
 	// marked: the roll draws it in a second shade, so that notes played
 	// end to end show as separate notes.
 	Alt bool
+
+	voice string // what played a chain's note: its next note ends it
 }
 
 func rollNote(h Hit, t *track) RollNote {

@@ -7,6 +7,7 @@ type sidePane int
 
 const (
 	sideTracks sidePane = iota
+	sideRoll
 	sideLog
 	sideMixer
 	sideSounds

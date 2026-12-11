@@ -29,10 +29,11 @@ const (
 	pageHelp
 	pageMixer
 	pageTracks
+	pageRoll
 	numPages // the pages there are
 )
 
-var pageNames = [numPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Mixer", "Tracks"}
+var pageNames = [numPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Mixer", "Tracks", "Piano roll"}
 
 // pageStep reports +1 or -1 for a next/previous page key, otherwise 0.
 // Alt+f / Alt+b (and Alt+f / Alt+b) are the pair to use: f and b are
@@ -447,9 +448,10 @@ var helpLines = []helpLine{
 	{key: "Help", text: "↑↓ PgUp PgDn scroll · Tab the Layout rows: Enter shows a tool beside the code, or opens a page in a window of its own"},
 	{key: "Mixer", text: "←→ strip · ↑↓ its fader · u mute · s solo · , . filter · 0 back to 100% · Tab the master's controls"},
 	{key: "Tracks", text: "↑↓ choose a track · ←→ its level · u mute · s solo · , . filter · 0 back to 100% · k silence · Enter: its chain on Play"},
+	{key: "Piano roll", text: "the notes each chain's seq plays, as they play; nothing to press but ^P ^G ^R"},
 	{key: "every page but Play", text: "m the pages · ^Q quit"},
 	{key: "Tracks pane (Alt+c)", text: "↑↓ choose a track · ←→ its level · u mute · s solo · , . filter · k silence · Enter go to its chain · Esc back to the editor"},
-	{key: "a window (Alt+v 1-3)", text: "that page's keys, as above · q closes it"},
+	{key: "a window (Alt+v 1-4)", text: "that page's keys, as above · q closes it"},
 	{key: "MIDI learn", text: "on a Mixer strip: l, then move a knob on your controller · L forgets it"},
 	{key: "a pop-up", text: "↑↓ move in a list, type to filter it · ←→ choose between answers · y n yes or no · Enter confirm · Esc cancel"},
 	{text: ""},
@@ -468,9 +470,9 @@ var helpLines = []helpLine{
 	{key: "Alt+, / .", text: "close / open a filter on the chain the cursor is in (Alt+< / > in big steps)"},
 	{key: "Ctrl+↑↓", text: "nudge the number under the cursor; while playing it is heard on the next bar"},
 	{text: "Shift+Ctrl+↑↓ moves it 10×. Alt+↑ / Alt+↓ do the same where Ctrl+↑↓ is taken (macOS)."},
-	{key: "Alt+r  0-4", text: "the right-hand pane: 1 Tracks · 2 Mixer · 3 log · 4 Sounds · 0 none, the code alone · + - next / previous"},
+	{key: "Alt+r  0-5", text: "the right-hand pane: 1 Tracks · 2 piano roll · 3 Mixer · 4 log · 5 Sounds · 0 none, the code alone · + - next / previous"},
 	{key: "Alt+c", text: "the right-hand pane takes the keys (Tracks: ↑↓ choose a track, then u s ←→ , . k); Esc gives them back"},
-	{key: "Alt+v  1-3", text: "a new window, for another monitor: 1 Tracks · 2 the Mixer · 3 the log"},
+	{key: "Alt+v  1-4", text: "a new window, for another monitor: 1 Tracks · 2 the piano roll · 3 the Mixer · 4 the log"},
 	{key: "Alt+m", text: "the pages pop-up; the Mixer page is the master mixer (volume, drive, filters, mono, limiter)"},
 	{key: "Alt+t / a", text: "next theme / next audio output"},
 	{key: "^Q", text: "quit (asks first if there are unsaved changes)"},

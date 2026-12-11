@@ -26,7 +26,7 @@ import (
 // in any other Mint program; in the editor, where m is typed, it is Alt+m.
 
 // pageIcons are the pages' icons, in page order.
-var pageIcons = []string{"▶", "≡", "●", "♪", "⚙", "?", "▮", "▤"}
+var pageIcons = [numPages]string{"▶", "≡", "●", "♪", "⚙", "?", "▮", "▤", "▦"}
 
 // app is the Mint program: one page per item, no launch menu.
 func (a *App) app() *mint.App {
@@ -101,6 +101,9 @@ func (a *App) screen(p page) *mint.Screen {
 			case a.side == sideTracks:
 				a.paintTracks(p, a.eng.Snapshot(), a.sidePlace())
 				return
+			case a.side == sideRoll:
+				clearOfLine(p, func(q *mint.Paint) { a.paintRoll(q, a.eng.Snapshot()) })
+				return
 			case a.side == sideSounds:
 				sideList(p, focused) // lists: room for the mark before the chosen row
 				return
@@ -133,6 +136,10 @@ func (a *App) screen(p page) *mint.Screen {
 			return fmt.Sprintf("%d playing · ↑↓ choose · ←→ level · u s , . k · Enter: its code", n)
 		}
 		s.Draw = func(p *mint.Paint, _ bool) { a.paintTracks(p, a.eng.Snapshot(), a.pagePlace()) }
+	case pageRoll:
+		s.TopTitle = pageNames[p]
+		s.TopInfo = func() string { return "the past to the left, now at the line" }
+		s.Draw = func(p *mint.Paint, _ bool) { a.paintRoll(p, a.eng.Snapshot()) }
 	default:
 		a.listScreen(s, p)
 	}
@@ -368,6 +375,8 @@ func (a *App) hints(p page) string {
 		return "↑↓ select   ⏎ insert   ←→ fold   m pages   ^Q quit"
 	case pageTracks:
 		return "↑↓ choose  ←→ level  u mute  s solo  , . filter  k silence  ⏎ chain  m pages"
+	case pageRoll:
+		return "^P play   ^G stop   ^R rec   m pages   ^Q quit"
 	case pageSettings:
 		return "↑↓ select   ←→ change   ⏎ edit   m pages   ^Q quit"
 	case pageMixer:
@@ -472,6 +481,8 @@ func (a *App) drawEditorPane(f *frame, w, h int) (int, int) {
 func (a *App) drawSidePane(f *frame, w, h int) (int, int) {
 	v := a.eng.Snapshot()
 	switch a.side {
+	case sideRoll:
+		a.drawRoll(f, 0, 0, w, h, v)
 	case sideLog:
 		a.drawLog(f, 0, 0, w, h)
 	case sideMixer:

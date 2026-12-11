@@ -294,3 +294,54 @@ func TestAStereoSampleKeepsItsChannels(t *testing.T) {
 		t.Fatalf("left %v, right %v", l, r)
 	}
 }
+
+// Each note a seq plays comes out with the chain it is heard in, the frame
+// it starts on, its pitch and what plays it, however the frames are asked
+// for.
+func TestNotes(t *testing.T) {
+	v := start(t)
+	code := "~mel: seq 60 _ 67 _ >> sawsynth 0.01 0.2\nlead: mix ~mel >> mul 0.5\n" +
+		"drums: seq 60 _60 _ _ >> sp \\808bd\n~bd: seq 60 >> bd 0.2\nkick: ~bd >> mul 0.5"
+	click := make([]float32, 256)
+	click[0] = 1
+	if err := v.AddSample("808bd", click, click, 48000); err != nil {
+		t.Fatal(err)
+	}
+	if err := v.Update(code); err != nil {
+		t.Fatal(err)
+	}
+	type got struct {
+		chain string
+		at    int
+		note  float64
+		voice string
+	}
+	var all []got
+	for at := 0; at < 96000; at += 700 { // one bar at 120 bpm, in pieces that are not blocks
+		if _, _, err := v.Chains(700); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range v.Notes() {
+			if at+n.Frame >= 96000 {
+				continue // the next bar
+			}
+			all = append(all, got{n.Chain, at + n.Frame, math.Round(n.Note*100) / 100, n.Voice})
+			if n.Voice == "sawsynth" && math.Abs(n.Length-0.21) > 1e-6 {
+				t.Errorf("a sawsynth 0.01 0.2 note lasts %v s", n.Length)
+			}
+		}
+	}
+	want := []got{
+		{"drums", 0, 60, "sp:808bd"}, {"kick", 0, 60, "bd"}, {"lead", 0, 60, "sawsynth"},
+		{"drums", 36000, 60, "sp:808bd"},
+		{"lead", 48000, 67, "sawsynth"},
+	}
+	if len(all) != len(want) {
+		t.Fatalf("got %v\nwant %v", all, want)
+	}
+	for i := range want {
+		if all[i] != want[i] {
+			t.Errorf("note %d: got %v, want %v", i, all[i], want[i])
+		}
+	}
+}

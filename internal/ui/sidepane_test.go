@@ -33,10 +33,10 @@ func TestAltRChoosesThePanesTool(t *testing.T) {
 		keys []key
 		want sidePane
 	}{
-		{[]key{altKey('r'), rk('2')}, sideMixer},
+		{[]key{altKey('r'), rk('3')}, sideMixer},
 		{[]key{altKey('r'), rk('+')}, sideLog},
 		{[]key{altKey('r'), altKey('-')}, sideMixer},
-		{[]key{altKey('r'), altKey('4')}, sideSounds},
+		{[]key{altKey('r'), altKey('5')}, sideSounds},
 		{[]key{altKey('r'), rk('=')}, sideSounds}, // after the last tool: the code alone
 		{[]key{altKey('r'), rk('=')}, sideTracks}, // and round the end
 		{[]key{altKey('r'), rk('-')}, sideTracks}, // back to the code alone
@@ -44,7 +44,8 @@ func TestAltRChoosesThePanesTool(t *testing.T) {
 		{[]key{altKey('r'), rk('9')}, sideSounds},
 		{[]key{altKey('r'), rk('x')}, sideSounds},
 		{[]key{altKey('r'), escKey}, sideSounds},
-		{[]key{altKey('r'), rk('3')}, sideLog},
+		{[]key{altKey('r'), rk('4')}, sideLog},
+		{[]key{altKey('r'), rk('2')}, sideRoll},
 		{[]key{altKey('r'), rk('1')}, sideTracks},
 	} {
 		press(a, c.keys...)
@@ -62,7 +63,7 @@ func TestAltRChoosesThePanesTool(t *testing.T) {
 func TestMixerInThePane(t *testing.T) {
 	a := chooseApp(t)
 	text := a.ed.Text()
-	press(a, altKey('r'), rk('2'))
+	press(a, altKey('r'), rk('3'))
 	if txt := sideText(a, 44, 24); !strings.Contains(txt, "drums") || !strings.Contains(txt, "bass") {
 		t.Fatalf("the Mixer's strips in the pane:\n%s", txt)
 	}
@@ -92,7 +93,7 @@ func TestMixerInThePane(t *testing.T) {
 // Sounds in the pane: ↑↓ move, ←→ fold, i inserts the example.
 func TestSoundsInThePane(t *testing.T) {
 	a := chooseApp(t)
-	press(a, altKey('r'), rk('4'), altKey('c'))
+	press(a, altKey('r'), rk('5'), altKey('c'))
 	if txt := sideText(a, 44, 24); !strings.Contains(txt, "▾ ") {
 		t.Fatalf("Sounds' groups in the pane:\n%s", txt)
 	}
@@ -152,7 +153,7 @@ func TestLayoutIsOnTheHelpPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.cfg.ViewTerm = script + " -e {cmd}"
-	a.askOpenView(viewPages[1])
+	a.askOpenView(viewPages[2])
 	var b []byte
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && len(b) == 0; time.Sleep(20 * time.Millisecond) {
 		b, _ = os.ReadFile(dir + "/ran")

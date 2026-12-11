@@ -88,3 +88,11 @@ func colourBack(c mint.Colour) int32 {
 	}
 	return int32(c) - 1
 }
+
+// cutRunes is s cut to at most n letters, never inside one.
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:max(0, n)])
+	}
+	return s
+}

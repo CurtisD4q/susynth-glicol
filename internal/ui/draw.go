@@ -288,6 +288,8 @@ func (a *App) sideLabel(v engine.View) (string, string) {
 // sideLabelFor is the title and line beside it for side pane side.
 func (a *App) sideLabelFor(side sidePane, v engine.View) (string, string) {
 	switch side {
+	case sideRoll:
+		return "Piano roll", "Alt+r chooses another"
 	case sideLog:
 		return "Log", "Alt+↑↓ scroll · Alt+l tracks"
 	case sideMixer, sideSounds:

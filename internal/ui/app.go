@@ -139,6 +139,11 @@ type App struct {
 
 	version string // the release, for the Help page ("" in tests)
 
+	// the piano roll's steady clock; smoothRoll is off in tests, whose
+	// engines do not run with the wall clock
+	rollClock  rollClock
+	smoothRoll bool
+
 	views    *viewServer // viewer windows (nil: none can join)
 	viewsErr error       // why not
 	awaitBuf string
@@ -168,6 +173,7 @@ func Run(o Options) error {
 	}
 	a := newApp(cfg)
 	a.version = o.Version
+	a.smoothRoll = true
 	a.applyInput()
 	// Glicol starts in the background; the editor is usable straight away
 	a.seq = live.New(a.eng, paths.CacheDir())

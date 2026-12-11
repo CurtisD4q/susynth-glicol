@@ -523,8 +523,27 @@ func (s *Seq) Check(code string) []Note {
 // it, written a block at a time. The notes are what Glicol refused.
 // cacheDir keeps the compiled engine between renders ("": none).
 func Render(eng *engine.Engine, cacheDir, code string, seconds float64, write func([]float32) error) ([]Note, error) {
+	return renderSet(eng, cacheDir, code, seconds, write, nil)
+}
+
+// Collect renders code offline for seconds, with no sound kept, and
+// returns every note its chains played, in the order they started, and the
+// heard chains in the order the code has them. Notes are what Glicol
+// refused, as Render gives them.
+func Collect(eng *engine.Engine, cacheDir, code string, seconds float64) ([]engine.Played, []string, []Note, error) {
+	var played []engine.Played
+	notes, err := renderSet(eng, cacheDir, code, seconds, func([]float32) error { return nil }, func(at int64, ns []engine.ChainNote) {
+		for _, n := range ns {
+			played = append(played, engine.Played{Chain: n.Chain, At: at + int64(n.Frame), Note: n.Note, Voice: n.Voice, Length: n.Length})
+		}
+	})
+	return played, glicol.Heard(code), notes, err
+}
+
+func renderSet(eng *engine.Engine, cacheDir, code string, seconds float64, write func([]float32) error, record func(int64, []engine.ChainNote)) ([]Note, error) {
 	s := New(eng, cacheDir)
 	defer s.Close()
+	s.feed.record = record
 	<-s.ready
 	if err := s.Err(); err != nil {
 		return nil, err

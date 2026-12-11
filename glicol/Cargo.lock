@@ -278,7 +278,10 @@ name = "glicol-host"
 version = "0.1.0"
 dependencies = [
  "glicol",
+ "glicol_parser",
+ "glicol_synth",
  "pest",
+ "petgraph",
 ]
 
 [[package]]

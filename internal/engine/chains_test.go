@@ -75,3 +75,75 @@ func TestChainsReachTheMixAtGlicolsLevel(t *testing.T) {
 		t.Fatalf("tracks after lead ended: %+v", v.Tracks)
 	}
 }
+
+// noteFeed is a toneFeed that also plays notes, once each, on the frames
+// asked for.
+type noteFeed struct {
+	toneFeed
+	at    int64 // the sample of the last Chains call
+	n     int
+	plays []Played
+	out   []ChainNote
+}
+
+func (f *noteFeed) Chains(at int64, n int) ([]string, [][]float32) {
+	f.at, f.n = at, n
+	return f.toneFeed.Chains(at, n)
+}
+
+func (f *noteFeed) Notes() []ChainNote {
+	f.out = f.out[:0]
+	for _, p := range f.plays {
+		if p.At >= f.at && p.At < f.at+int64(f.n) {
+			f.out = append(f.out, ChainNote{Chain: p.Chain, Frame: int(p.At - f.at), Note: p.Note, Voice: p.Voice, Length: p.Length})
+		}
+	}
+	return f.out
+}
+
+func TestChainNotesReachTheRoll(t *testing.T) {
+	e := New()
+	e.SetBPM(120)
+	beat := int64(SampleRate / 2)
+	f := &noteFeed{toneFeed: toneFeed{names: []string{"lead", "drums"}, level: 0.1}, plays: []Played{
+		{Chain: "lead", At: 1000, Note: 60, Voice: "sawsynth", Length: 5},
+		{Chain: "lead", At: 1000 + beat, Note: 64, Voice: "sawsynth", Length: 5},
+		{Chain: "lead", At: 1000 + 2*beat, Note: 67, Voice: "squsynth", Length: 0.1},
+		{Chain: "drums", At: 2000, Voice: "bd"},
+		{Chain: "drums", At: 3000, Voice: "sp:808cp"},
+	}}
+	e.SetChains(f)
+	e.Play()
+	for range 3*beat/480 + 1 {
+		e.Render(480)
+	}
+	v := e.Roll(10, 1)
+	type rn struct {
+		at, end int64
+		note    float64
+		drum    string
+		name    string
+	}
+	var got []rn
+	for _, n := range v.Notes {
+		got = append(got, rn{n.At, n.End, n.Note, n.Drum, n.Name})
+	}
+	want := []rn{
+		{1000, 1000 + beat, 60, "", "lead"}, // ended by the next note
+		{2000, 2000 + SampleRate/20, 0, "bd", "drums"},
+		{3000, 3000 + SampleRate/20, 0, "808cp", "drums"},
+		{1000 + beat, 1000 + 5*beat, 64, "", "lead"}, // a bar, its longest: the squsynth is another voice
+		{1000 + 2*beat, 1000 + 2*beat + SampleRate/10, 67, "", "lead"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %v\nwant %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("note %d: got %v, want %v", i, got[i], want[i])
+		}
+	}
+	if v.Span.Empty() || len(v.Span.Drums) != 2 {
+		t.Errorf("the roll's span: %+v", v.Span)
+	}
+}
