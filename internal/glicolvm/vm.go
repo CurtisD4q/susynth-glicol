@@ -182,6 +182,9 @@ func New(ctx context.Context, o Options) (*VM, error) {
 	return v, nil
 }
 
+// Memory is how many bytes of memory the engine has.
+func (v *VM) Memory() uint64 { return uint64(v.mod.Memory().Size()) }
+
 // Close ends the engine.
 func (v *VM) Close() error { return v.rt.Close(v.ctx) }
 

@@ -36,6 +36,8 @@ usage:
   susynth-glicol render [flags] set.glicol  render a set to a WAV file, no sound device needed
   susynth-glicol check set.glicol           report what Glicol would refuse
   susynth-glicol midi [flags] set.glicol    write the notes a set's seqs play to a MIDI file
+  susynth-glicol bench [-cold] set.glicol   time Glicol's side of a set, with no sound: starting,
+                                            taking the code, and each block against real time
   susynth-glicol soak [flags] set.glicol    play a set live for a while and report how safely:
                                             render time against the time it had, dropouts
   susynth-glicol samples                    list the sample banks found in the samples folder
@@ -60,6 +62,11 @@ flags (editor):
   -sink auto|native|pipewire|pulseaudio|alsa|none
   -theme default|large|contrast
   -no-recovery  keep no copy of unsaved code to offer back after a crash
+
+flags (bench):
+  -seconds N   how long to run the set (default 16; more than 1)
+  -step S      seconds of sound a step makes (default 0.01, as the engine's blocks)
+  -cold        start with no compiled engine on disk, as a first run does
 
 flags (soak):
   -seconds N   how long to play (default 60)
@@ -99,6 +106,8 @@ func main() {
 			os.Exit(render(args[1:]))
 		case "midi":
 			os.Exit(exportMIDI(args[1:]))
+		case "bench":
+			os.Exit(bench(args[1:]))
 		case "plugins":
 			os.Exit(listPlugins(args[1:]))
 		case "instruments":
@@ -369,6 +378,10 @@ func renderRaw(in, code, out string, secs float64) int {
 		return 1
 	}
 	defer vm.Close()
+	if err := live.AddSamples(vm, code); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", in, err)
+		return 1
+	}
 	if err := vm.Update(code); err != nil {
 		var ge *glicolvm.Error
 		if errors.As(err, &ge) && ge.Line > 0 {
