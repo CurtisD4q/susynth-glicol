@@ -197,6 +197,7 @@ func Run(o Options) error {
 	a.applyPlugins()
 	a.applyLink()
 	a.loadInitial(o, first)
+	a.loadSetlist()
 	a.applyLowBuffer()
 	a.startAudio(cfg.Sink)
 	if first && !a.statusErr {
