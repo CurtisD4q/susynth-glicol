@@ -3,7 +3,6 @@ package live
 import (
 	"context"
 	"math"
-	"sync"
 	"testing"
 	"time"
 
@@ -28,11 +27,10 @@ func TestTheFeedStartsOnItsSample(t *testing.T) {
 	if names, _ := f.Chains(0, 480); names != nil {
 		t.Fatalf("before the start: %v", names)
 	}
-	names, bufs := f.Chains(480, 480)
-	if names != nil {
+	if names, _ := f.Chains(480, 480); names != nil {
 		t.Fatalf("a block that ends before the start: %v", names)
 	}
-	names, bufs = f.Chains(960, 480)
+	names, bufs := f.Chains(960, 480)
 	if len(names) != 1 || len(bufs[0]) != 960 {
 		t.Fatalf("%v, %d samples", names, len(bufs[0]))
 	}
@@ -55,7 +53,6 @@ func TestTheFeedStartsOnItsSample(t *testing.T) {
 // fakeSession is a Link session at 120 bpm whose beat 0 was at zero.
 type fakeSession struct {
 	zero time.Time
-	mu   sync.Mutex
 }
 
 func (f *fakeSession) BeatAt(t time.Time) float64 { return t.Sub(f.zero).Seconds() * 2 }
