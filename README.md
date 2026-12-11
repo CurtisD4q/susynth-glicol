@@ -20,7 +20,9 @@ same notes can go to a MIDI output and to SuperDirt as they play; `~input` bring
 audio into the code; and OSC messages (`/glicol/amp 0.2`) move numbers in the code as
 it plays. CLAP and VST3 plug-ins play a chain's notes or take its sound, named in a
 comment: `// lead plays Surge XT`, `// lead through Valhalla Room`. They run in a helper
-program, `susynth-plughost`, so one that crashes cannot take the music down.
+program, `susynth-plughost`, so one that crashes cannot take the music down. Free sampled
+instruments play on the built-in player with no plug-in: `susynth-glicol instruments install
+piano`, then `// keys plays sfz piano`.
 
 ```sh
 make build
