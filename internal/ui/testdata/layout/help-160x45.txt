@@ -7,13 +7,16 @@
    Esc                    from any page, back to Play                                                  █ │     Sounds                                 Alt+r 5
    Shortcuts are Alt+key: hold Alt and press the key (on a Mac, set Option to act as Meta).            █ │     Plug-ins                               Alt+r 6
    KEYS ON EACH PAGE                                                                                   █ │     Code only                              Alt+r 0
-   Sets                   ↑↓ select · Enter load · n new · d delete (asks first)                       █ │
-   Recordings             ↑↓ select · Enter show the path · d delete (asks first)                      █ │   A NEW WINDOW
-   Sounds                 ↑↓ select · ←→ fold a group · Enter or i insert the example at the end       █ │     Tracks                                 Alt+v 1
-   of the set                                                                                          █ │     Piano roll                             Alt+v 2
-   Settings               ↑↓ select · ←→ change · Enter edit or reload where it says so                █ │     Mixer                                  Alt+v 3
-   Help                   ↑↓ PgUp PgDn scroll · Tab the Layout rows: Enter shows a tool beside the     █ │     Log                                    Alt+v 4
-   code, or opens a page in a window of its own                                                          │   a window takes its page's keys; q closes it
+   Sets                   ↑↓ select · Enter load · a add to the set list · n new · d delete (asks      █ │
+   first)                                                                                              █ │   A NEW WINDOW
+   Recordings             ↑↓ select · Enter show the path · d delete (asks first)                      █ │     Tracks                                 Alt+v 1
+   Sounds                 ↑↓ select · ←→ fold a group · Enter or i insert the example at the end       █ │     Piano roll                             Alt+v 2
+   of the set                                                                                          █ │     Mixer                                  Alt+v 3
+   Settings               ↑↓ select · ←→ change · Enter edit or reload where it says so                  │     Log                                    Alt+v 4
+   Perform                Enter go live · i mix in · Alt+n / Alt+p next / previous · [ ] reorder ·       │   a window takes its page's keys; q closes it
+   d remove                                                                                              │
+   Help                   ↑↓ PgUp PgDn scroll · Tab the Layout rows: Enter shows a tool beside the       │
+   code, or opens a page in a window of its own                                                          │
    Mixer                  ←→ strip · ↑↓ its fader · u mute · s solo · , . filter · 0 back to 100%        │
    · Tab the master's controls                                                                           │
    Tracks                 ↑↓ choose a track · ←→ its level · u mute · s solo · , . filter · 0 back       │
@@ -38,8 +41,5 @@
    ^R                     start / stop recording a WAV                                                   │
    ^S  ^O                 save / load a set by name (sets are .glicol files)                             │
    Alt+u  n               mute / unmute track n — a digit alone does nothing                             │
-   Alt+k  n               silence track n; take its chain out of the code to end it                      │
-   Alt+s  n               solo track n (0 clears)                                                        │
-   Alt+l                  the session log (errors, and what Glicol refused) in the right pane;           │
   help  night-drive •  ▶ 60 bpm  bar 1 ●○○○  rec off                                                                                                  no audio
 

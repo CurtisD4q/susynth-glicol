@@ -102,6 +102,15 @@ func (e *Engine) takeChains(n int, in []float32) (names []string, bufs [][]float
 	if e.chains != nil {
 		names, bufs = e.chains.Chains(e.samples, n)
 	}
+	// a set mixed out: its chains come back under old names, and keep
+	// their tracks (level, mute, filter) as they go
+	for _, name := range names {
+		base, old := strings.CutPrefix(name, OldPrefix)
+		if old && !slices.Contains(e.chainNames, name) && slices.Contains(e.chainNames, base) {
+			e.renameTrack(base, name)
+			e.chainNames[slices.Index(e.chainNames, base)] = name
+		}
+	}
 	for _, name := range names {
 		if !slices.Contains(e.chainNames, name) {
 			e.threadStarted(name, true)

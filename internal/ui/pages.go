@@ -29,6 +29,7 @@ const (
 	pageSounds
 	pageSettings
 	pageHelp
+	pagePerform
 	pageMixer
 	pageTracks
 	pageRoll
@@ -36,7 +37,7 @@ const (
 	numPages // the pages there are
 )
 
-var pageNames = [numPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Mixer", "Tracks", "Piano roll", "Plug-ins"}
+var pageNames = [numPages]string{"Play", "Sets", "Recordings", "Sounds", "Settings", "Help", "Perform", "Mixer", "Tracks", "Piano roll", "Plug-ins"}
 
 // pageStep reports +1 or -1 for a next/previous page key, otherwise 0.
 // Alt+f / Alt+b (and Alt+f / Alt+b) are the pair to use: f and b are
@@ -409,6 +410,8 @@ func (a *App) pageKey(k key) {
 			if !a.statusErr {
 				a.gotoPage(pagePlay)
 			}
+		case isRune('a') && a.ps.sel < len(a.ps.sets):
+			a.addToSetlist(a.ps.sets[a.ps.sel].name)
 		case isRune('n'):
 			a.ed.SetText(starter)
 			a.lineSnap = a.ed.Lines()
@@ -470,6 +473,27 @@ func (a *App) pageKey(k key) {
 		a.tracksKeyOn(k, true)
 	case pageHelp:
 		a.ps.top = moveSel(a.ps.top, len(helpLines), k)
+	case pagePerform:
+		if a.ps.sel < 0 { // the cursor is on Now or Next
+			if isRune('d') || isRune('[') || isRune(']') {
+				a.say("move to a set in the list first", false)
+			}
+			return
+		}
+		a.ps.sel = moveSel(a.ps.sel, len(a.setlist), k)
+		switch {
+		case k.kind == kEnter:
+			a.goLive(a.ps.sel)
+		case isRune('i'):
+			a.mixIn(a.ps.sel)
+		case isRune('d') && a.ps.sel < len(a.setlist):
+			a.removeFromSetlist(a.ps.sel)
+			a.ps.sel = moveSel(a.ps.sel, len(a.setlist), key{})
+		case isRune('['):
+			a.ps.sel = a.moveInSetlist(a.ps.sel, -1)
+		case isRune(']'):
+			a.ps.sel = a.moveInSetlist(a.ps.sel, 1)
+		}
 	}
 }
 
@@ -494,10 +518,11 @@ var helpLines = []helpLine{
 	{key: "Esc", text: "from any page, back to Play"},
 	{text: "Shortcuts are Alt+key: hold Alt and press the key (on a Mac, set Option to act as Meta)."},
 	{head: true, text: "KEYS ON EACH PAGE"},
-	{key: "Sets", text: "↑↓ select · Enter load · n new · d delete (asks first)"},
+	{key: "Sets", text: "↑↓ select · Enter load · a add to the set list · n new · d delete (asks first)"},
 	{key: "Recordings", text: "↑↓ select · Enter show the path · d delete (asks first)"},
 	{key: "Sounds", text: "↑↓ select · ←→ fold a group · Enter or i insert the example at the end of the set"},
 	{key: "Settings", text: "↑↓ select · ←→ change · Enter edit or reload where it says so"},
+	{key: "Perform", text: "Enter go live · i mix in · Alt+n / Alt+p next / previous · [ ] reorder · d remove"},
 	{key: "Help", text: "↑↓ PgUp PgDn scroll · Tab the Layout rows: Enter shows a tool beside the code, or opens a page in a window of its own"},
 	{key: "Mixer", text: "←→ strip · ↑↓ its fader · u mute · s solo · , . filter · 0 back to 100% · Tab the master's controls"},
 	{key: "Tracks", text: "↑↓ choose a track · ←→ its level · u mute · s solo · , . filter · 0 back to 100% · k silence · Enter: its chain on Play"},
@@ -526,6 +551,11 @@ var helpLines = []helpLine{
 	{key: "Alt+r  0-6", text: "the right-hand pane: 1 Tracks · 2 piano roll · 3 Mixer · 4 log · 5 Sounds · 6 Plug-ins · 0 none, the code alone · + - next / previous"},
 	{key: "Alt+c", text: "the right-hand pane takes the keys (Tracks: ↑↓ choose a track, then u s ←→ , . k); Esc gives them back"},
 	{key: "Alt+v  1-4", text: "a new window, for another monitor: 1 Tracks · 2 the piano roll · 3 the Mixer · 4 the log"},
+	{key: "Alt+x", text: "export the set as a MIDI file (it plays silently in a second Glicol)"},
+	{key: "Alt+w", text: "write the live moves (faders, filters, mutes, master, plug-in controls) into the set as // move comments; a sweep becomes a glide"},
+	{key: "Alt+n / p", text: "perform: next / previous set in the set list"},
+	{key: "Alt+i", text: "mix in the next set: it starts muted beside what plays (bring its chains in with Alt+u)"},
+	{key: "Alt+o", text: "fade out the old set over 2 bars, then stop it"},
 	{key: "Alt+m", text: "the pages pop-up; the Mixer page is the master mixer (volume, drive, filters, mono, limiter)"},
 	{key: "Alt+t / a", text: "next theme / next audio output"},
 	{key: "^Q", text: "quit (asks first if there are unsaved changes)"},
@@ -554,6 +584,7 @@ var helpLines = []helpLine{
 	{key: "seq 60 _ 60 >> sp \\bd_haus", text: "a sample for each step: Sonic Pi's samples, or \\bank (\\bank_2 its third file) from your samples folder"},
 	{key: "mul  add  sig  pan ~p", text: "levels and ranges; pan needs a ~chain (pan with a number fails in Glicol 0.13.5)"},
 	{key: "// lead plays Surge XT", text: "the chain's notes play a plug-in instrument in place of Glicol's synth (whose attack and decay say how long each is held); Glicol's sound stands in while it loads"},
+	{key: "// move 2 level bass 0.5 over 1", text: "a move Alt+w wrote: at beat 2 of the run, the bass's fader glides to 50% in a beat (also filter, mute, mixer, set)"},
 	{key: "// set \"Surge XT\" \"Cutoff\" 0.4", text: "set a plug-in's control as the set runs (i on a control writes it); a knob turned since stays until the number changes"},
 	{key: "// keys plays sfz piano", text: "the chain's notes play an SFZ instrument on the built-in player: one installed (susynth-glicol instruments install piano) or an .sfz file"},
 	{key: "// lead through Valhalla Room", text: "the chain's sound goes through an effect plug-in; more lines, more effects, in order · add preset NAME to load one of its presets"},
@@ -599,10 +630,17 @@ func (a *App) pageInfo() string {
 		return "Glicol's nodes · Enter or i inserts the example · ←→ fold a group"
 	case pageSettings:
 		return "saved automatically"
+	case pagePerform:
+		return "set list · " + txt.Count(len(a.setlist), "set")
 	case pageMixer:
 		return "mixing desk"
 	case pageHelp:
 		return "every key, and the Layout rows"
 	}
 	return ""
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

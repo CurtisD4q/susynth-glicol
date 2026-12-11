@@ -22,7 +22,10 @@ it plays. CLAP and VST3 plug-ins play a chain's notes or take its sound, named i
 comment: `// lead plays Surge XT`, `// lead through Valhalla Room`. They run in a helper
 program, `susynth-plughost`, so one that crashes cannot take the music down. Free sampled
 instruments play on the built-in player with no plug-in: `susynth-glicol instruments install
-piano`, then `// keys plays sfz piano`.
+piano`, then `// keys plays sfz piano`. The Perform page keeps a set list for a show: go
+live with the next set, or mix it in beside the one playing and fade the old one out.
+Alt+w writes the faders, filters and mutes moved live into the set as `// move` comments
+that make them again.
 
 ```sh
 make build

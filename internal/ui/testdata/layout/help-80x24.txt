@@ -14,8 +14,8 @@
    act as Meta).                                 │     Mixer          Alt+v 3
    KEYS ON EACH PAGE                             │     Log            Alt+v 4
    Sets                   ↑↓ select ·            │   a window takes its
-   Enter load · n new · d delete (asks           │   page's keys; q
-   first)                                        │   closes it
+   Enter load · a add to the set list · n        │   page's keys; q
+   new · d delete (asks first)                   │   closes it
    Recordings             ↑↓ select ·            │
    Enter show the path · d delete (asks          │
    first)                                        │
