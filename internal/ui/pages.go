@@ -592,7 +592,3 @@ func (a *App) pageInfo() string {
 	return ""
 }
 
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
