@@ -591,4 +591,3 @@ func (a *App) pageInfo() string {
 	}
 	return ""
 }
-
