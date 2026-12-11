@@ -48,10 +48,48 @@ func (s *Seq) SetLinkOffset(d time.Duration) {
 	s.mu.Unlock()
 }
 
-// StartsIn is how long until the first run begins. Glicol starts at once,
-// so it is always 0; starting on the Link session's bar line is still to
-// come.
-func (s *Seq) StartsIn() time.Duration { return 0 }
+// StartsIn is how long until the first run begins, while it waits for the
+// Link session's bar line (0 when nothing is waiting).
+func (s *Seq) StartsIn() time.Duration {
+	s.mu.Lock()
+	at, linked, running := s.startAt, s.link != nil, s.running
+	s.mu.Unlock()
+	if !linked || !running || at == 0 {
+		return 0
+	}
+	// what is heard now is what was rendered a moment ago
+	if d := at - s.Eng.Heard(); d > 0.02 {
+		return time.Duration(d * float64(time.Second))
+	}
+	return 0
+}
+
+// linkStart picks when a first run starts while following a session: on the
+// session's next bar line at or after notBefore, which becomes beat 0 of
+// the engine's grid. ok is false when no session is followed, or the engine
+// is not playing to a device.
+func (s *Seq) linkStart(notBefore float64) (at float64, ok bool) {
+	s.mu.Lock()
+	l, q, shift := s.link, s.quantum, s.linkShift
+	s.mu.Unlock()
+	if l == nil {
+		return 0, false
+	}
+	wall, ok := s.Eng.WallAt(notBefore)
+	if !ok {
+		return 0, false
+	}
+	bar := link.NextBoundary(l.BeatAt(wall.Add(shift)), q)
+	at, ok = s.Eng.SecAt(l.TimeAt(bar).Add(-shift))
+	if !ok || at < notBefore {
+		return 0, false
+	}
+	s.mu.Lock()
+	s.linkOff, s.startAt = bar, at
+	s.mu.Unlock()
+	s.Eng.SetGrid(engine.Grid{At: at, Beat: 0, BPM: l.State().Tempo})
+	return at, true
+}
 
 // Linked reports whether a Link session is being followed.
 func (s *Seq) Linked() bool {

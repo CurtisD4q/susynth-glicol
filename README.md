@@ -11,8 +11,8 @@ a change is taken in at the next bar, as Glicol does it. The editor colours Glic
 is wrong with code in plain words, and its Sounds, Help and Settings pages are Glicol's.
 
 Glicol's `sp` plays Sonic Pi's samples, which come with the program (`sp \bd_haus`), and
-the banks in your samples folder (`sp \mybank`, `sp \mybank_2` for its third file). Not
-there yet: starting on a Link session's bar line, and a release. The piano roll, plug-ins and the
+the banks in your samples folder (`sp \mybank`, `sp \mybank_2` for its third file). With
+Link on, the first run starts on the session's bar line. Not there yet: a release. The piano roll, plug-ins and the
 Perform page are put away, because Glicol sends no notes; their code is still in the tree.
 
 ```sh
@@ -41,7 +41,8 @@ silence and counted.
    the bar. Ruby is removed.
 4. **Screens** (done): Glicol in the editor, errors in plain words, the Sounds, Help and
    Settings pages, the manual page; the pages that need notes put away.
-5. **Samples and sync**: the bundled samples for Glicol's `sp`, Ableton Link.
+5. **Samples and sync** (done): Sonic Pi's samples and your banks for Glicol's `sp`; the
+   first run starts on a Link session's bar line.
 6. **Release** and the pmin catalogue entry.
 
 ## Build

@@ -555,7 +555,7 @@ var helpLines = []helpLine{
 	{text: ""},
 	{head: true, text: "PLAYING WITH OTHERS  (Link: Ableton Live, Bitwig, Sonic Pi, phone apps)"},
 	{text: "Turn on Link in Settings. Everyone on your network who has Link on shares one tempo,"},
-	{text: "and susynth-glicol plays at it. Starting on the session's bar line is still to come."},
+	{text: "and bars that start together: your first run waits for the session's next bar line."},
 	{text: "The bottom band shows Link and how many others are there."},
 	{text: ""},
 	{head: true, text: "HOW IT RUNS"},

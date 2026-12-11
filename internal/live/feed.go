@@ -18,6 +18,7 @@ type feed struct {
 	vm *glicolvm.VM // nil until Glicol has started
 
 	on      bool     // playing
+	startAt int64    // the sample Glicol's clock starts on (0: the next block)
 	clear   bool     // forget the code and start the clock again, before the next block
 	code    *string  // new code for the next block
 	samples []sample // the samples it names
@@ -36,6 +37,7 @@ type feed struct {
 
 	names []string
 	bufs  [][]float32
+	pad   [][]float32 // the chains of a block Glicol starts part-way through
 }
 
 func (f *feed) setVM(vm *glicolvm.VM) {
@@ -80,10 +82,14 @@ func (f *feed) setCode(code string, samples []sample) {
 // start begins playing with the next block, from the top of Glicol's
 // clock. It is also what engine.PlayThen calls, with the engine locked (as
 // Chains is called), so the two clocks start on the same sample.
-func (f *feed) start() {
+func (f *feed) start() { f.startOn(0) }
+
+// startOn begins playing on sample at of the engine's clock (0: the next
+// block), from the top of Glicol's: silence until then.
+func (f *feed) startOn(at int64) {
 	f.mu.Lock()
 	if !f.on {
-		f.on, f.clear = true, true
+		f.on, f.clear, f.startAt = true, true, at
 	}
 	f.mu.Unlock()
 }
@@ -118,13 +124,20 @@ func (f *feed) takeTiming() Timing {
 	return t
 }
 
-// Chains is engine.ChainFeed: the next n frames of every heard chain.
-func (f *feed) Chains(n int) ([]string, [][]float32) {
+// Chains is engine.ChainFeed: the n frames from sample at of every heard
+// chain.
+func (f *feed) Chains(at int64, n int) ([]string, [][]float32) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.vm == nil || !f.on {
+	if f.vm == nil || !f.on || f.startAt >= at+int64(n) {
 		return nil, nil
 	}
+	// the block Glicol starts in: silence before its first sample
+	lead := 0
+	if f.startAt > at {
+		lead = int(f.startAt - at)
+	}
+	f.startAt = 0
 	began := time.Now()
 	err := f.prepare()
 	took := time.Since(began)
@@ -132,7 +145,10 @@ func (f *feed) Chains(n int) ([]string, [][]float32) {
 	var names []string
 	var bufs [][]float32
 	if err == nil {
-		names, bufs, err = f.vm.Chains(n)
+		names, bufs, err = f.vm.Chains(n - lead)
+	}
+	if err == nil && lead > 0 {
+		bufs = f.padFront(bufs, lead, n)
 	}
 	if err != nil {
 		// Glicol failed and cannot go on. The sound stops here; the
@@ -160,6 +176,24 @@ func (f *feed) Chains(n int) ([]string, [][]float32) {
 		}
 	}
 	return f.names, f.bufs
+}
+
+// padFront moves each chain's sound lead frames later in a block of n,
+// with silence before it.
+func (f *feed) padFront(bufs [][]float32, lead, n int) [][]float32 {
+	for len(f.pad) < len(bufs) {
+		f.pad = append(f.pad, nil)
+	}
+	for c, b := range bufs {
+		if cap(f.pad[c]) < 2*n {
+			f.pad[c] = make([]float32, 2*n)
+		}
+		p := f.pad[c][:2*n]
+		clear(p[:2*lead])
+		copy(p[2*lead:], b)
+		f.pad[c] = p
+	}
+	return f.pad[:len(bufs)]
 }
 
 // prepare does what was asked for since the last block.

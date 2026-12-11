@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -76,6 +77,7 @@ type Seq struct {
 	quantum   float64       // a bar's length in beats
 	linkOff   float64       // the session's beat less the engine's: whole bars
 	linkShift time.Duration // this program against the session (SetLinkOffset)
+	startAt   float64       // when the first run starts, while it waits for the session's bar
 }
 
 type pendingRun struct {
@@ -434,9 +436,10 @@ func (s *Seq) run(id int, code string) {
 	s.mu.Unlock()
 	s.feed.setCode(code, samples)
 	if !was {
-		// Glicol's clock starts on the sample the engine's first bar does.
-		s.Eng.PlayThen(s.feed.start)
-		s.feed.start() // the transport was already running: start with the next block
+		s.start()
+		if s.StartsIn() > 0 {
+			waits = OnBar
+		}
 	}
 	last := 1
 	for _, r := range code {
@@ -447,12 +450,41 @@ func (s *Seq) run(id int, code string) {
 	s.note(Note{Kind: "ran", First: 1, Last: last, RunID: id, When: waits})
 }
 
+// startAhead is how far ahead of the audio a first run waiting for a Link
+// session's bar line may start: the code must reach Glicol before then.
+const startAhead = 0.15
+
+// start begins the music. Glicol's clock starts on the sample the engine's
+// first bar does; with a Link session followed, that is the session's next
+// bar line.
+func (s *Seq) start() {
+	s.mu.Lock()
+	s.startAt = 0
+	s.mu.Unlock()
+	if s.Linked() {
+		if !s.Eng.Playing() {
+			s.Eng.PlayThen(nil)
+		}
+		if at, ok := s.linkStart(s.Eng.Now() + startAhead); ok {
+			s.feed.startOn(int64(math.Round(at * engine.SampleRate)))
+			return
+		}
+	} else if !s.Eng.Playing() {
+		// the transport and Glicol start together, before another sample
+		s.Eng.PlayThen(s.feed.start)
+		return
+	}
+	s.Eng.SetDownbeat(s.Eng.Now())
+	s.feed.start()
+}
+
 // Stop ends the music and silences the engine. Glicol forgets the code and
 // its clock: the next run starts from the top.
 func (s *Seq) Stop(hush bool) {
 	s.mu.Lock()
 	s.running = false
 	s.pending = nil
+	s.startAt = 0
 	s.mu.Unlock()
 	s.feed.stop()
 	s.Eng.MuteNewTracks(false)

@@ -8,13 +8,13 @@ import "slices"
 // level, filter, mute and solo, is measured by its meter, and is in its
 // stem.
 
-// ChainFeed gives the engine each chain's sound for the next n frames: a
-// name and 2n interleaved stereo samples each, at SampleRate. The engine
-// calls it once a block from the thread that renders, with the engine
-// locked: it must not call the engine back. The slices are the feed's and
-// are read before the next call.
+// ChainFeed gives the engine each chain's sound for the n frames from
+// sample at: a name and 2n interleaved stereo samples each, at SampleRate.
+// The engine calls it once a block from the thread that renders, with the
+// engine locked: it must not call the engine back. The slices are the
+// feed's and are read before the next call.
 type ChainFeed interface {
-	Chains(n int) (names []string, bufs [][]float32)
+	Chains(at int64, n int) (names []string, bufs [][]float32)
 }
 
 // chainScale brings a chain to the level it has in Glicol: a chain that
@@ -34,7 +34,7 @@ func (e *Engine) SetChains(f ChainFeed) {
 // track. e.mu is held.
 func (e *Engine) takeChains(n int) (names []string, bufs [][]float32) {
 	if e.chains != nil {
-		names, bufs = e.chains.Chains(n)
+		names, bufs = e.chains.Chains(e.samples, n)
 	}
 	for _, name := range names {
 		if !slices.Contains(e.chainNames, name) {

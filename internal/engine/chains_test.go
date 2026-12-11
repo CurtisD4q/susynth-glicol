@@ -12,7 +12,7 @@ type toneFeed struct {
 	bufs  [][]float32
 }
 
-func (f *toneFeed) Chains(n int) ([]string, [][]float32) {
+func (f *toneFeed) Chains(_ int64, n int) ([]string, [][]float32) {
 	f.bufs = f.bufs[:0]
 	for range f.names {
 		b := make([]float32, 2*n)
