@@ -302,6 +302,11 @@ func TestNotes(t *testing.T) {
 	v := start(t)
 	code := "~mel: seq 60 _ 67 _ >> sawsynth 0.01 0.2\nlead: mix ~mel >> mul 0.5\n" +
 		"drums: seq 60 _60 _ _ >> sp \\808bd\n~bd: seq 60 >> bd 0.2\nkick: ~bd >> mul 0.5"
+	click := make([]float32, 256)
+	click[0] = 1
+	if err := v.AddSample("808bd", click, click, 48000); err != nil {
+		t.Fatal(err)
+	}
 	if err := v.Update(code); err != nil {
 		t.Fatal(err)
 	}
@@ -317,6 +322,9 @@ func TestNotes(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, n := range v.Notes() {
+			if at+n.Frame >= 96000 {
+				continue // the next bar
+			}
 			all = append(all, got{n.Chain, at + n.Frame, math.Round(n.Note*100) / 100, n.Voice})
 			if n.Voice == "sawsynth" && math.Abs(n.Length-0.21) > 1e-6 {
 				t.Errorf("a sawsynth 0.01 0.2 note lasts %v s", n.Length)

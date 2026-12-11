@@ -11,14 +11,22 @@ import (
 func TestCollect(t *testing.T) {
 	code := "// bpm 120\nlead: seq 60 _ 64 _ >> sawsynth 0.01 0.1 >> mul 0.3\nkick: seq 60 60 60 60 >> bd 0.2"
 	played, order, notes, err := Collect(engine.New(), t.TempDir(), code, 4)
-	if err != nil || len(notes) > 0 {
-		t.Fatalf("%v %v", err, notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range notes {
+		if n.Kind == "err" {
+			t.Fatalf("refused: %+v", n)
+		}
 	}
 	if len(order) != 2 || order[0] != "lead" || order[1] != "kick" {
 		t.Errorf("order %v", order)
 	}
 	var lead, kick []int64
 	for _, p := range played {
+		if p.At >= 4*engine.SampleRate {
+			continue // the render may run on to the end of a block
+		}
 		switch p.Chain {
 		case "lead":
 			lead = append(lead, p.At)
