@@ -38,6 +38,11 @@ mix goes on through a master section with a limiter.
 Every change is tried first on a second, silent Glicol. Code Glicol cannot read,
 and code that would make Glicol itself fail, is refused with a message in plain
 words, and what was playing carries on.
+.PP
+As the set plays, the code lights up: each
+.B seq
+step turns amber as its note starts (the chain's name, where the step cannot be
+known).
 .SH COMMANDS
 With no command,
 .B susynth\-glicol
@@ -226,8 +231,8 @@ is not heard by itself: other chains use it, as in
 One bar of steps: MIDI notes (60 is middle C) and
 .B _
 for a rest.
-.B 60_62
-splits a step in two.
+.B _60
+shares a step out: a rest, then 60 half a step later.
 .B sawsynth ,
 .B squsynth
 and

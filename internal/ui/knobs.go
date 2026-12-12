@@ -230,13 +230,14 @@ func (a *App) runStarted(id int) {
 	a.runEpoch[id] = len(a.lineEdits)
 }
 
-// litRows maps editor rows to how long ago a sound from them was heard, for
-// the sounds of the last fraction of a second.
-func (a *App) litRows() map[int]float64 {
+// litRows maps editor rows to the sounds from them heard in the last
+// fraction of a second, with the lines as they are now (edits since the run
+// move them).
+func (a *App) litRows() map[int][]engine.LitLine {
 	if a.eng == nil || len(a.runEpoch) == 0 {
 		return nil
 	}
-	out := map[int]float64{}
+	out := map[int][]engine.LitLine{}
 	for _, l := range a.eng.LitLines(litWindow) {
 		ep, ok := a.runEpoch[l.Run]
 		if !ok || l.Line <= 0 {
@@ -251,56 +252,38 @@ func (a *App) litRows() map[int]float64 {
 		if !ok || row < 0 || row >= len(a.ed.lines) {
 			continue
 		}
-		if age, seen := out[row]; !seen || l.Age < age {
-			out[row] = l.Age
-		}
+		out[row] = append(out[row], l)
 	}
 	return out
 }
 
-// litWindow is how long a line stays lit after its sound starts.
+// litWindow is how long a note stays lit after its sound starts.
 const litWindow = 0.16
 
-// litSpan is the part of a lit line to colour: the sound call (play, sample…)
-// and its first argument, or the whole line if it has none.
+// litCols is the part of line to colour for a sound just heard: the seq
+// step that played it, if the line still says it there, or else litSpan.
+func litCols(line []rune, l engine.LitLine) (int, int) {
+	if l.To > l.From && l.To <= len(line) && string(line[l.From:l.To]) == l.Text {
+		return l.From, l.To
+	}
+	return litSpan(line)
+}
+
+// litSpan is the part of a line to colour when the step is not known: the
+// chain's name on the line it starts, or the line's code.
 func litSpan(line []rune) (int, int) {
 	s := 0
-	for s < len(line) && line[s] == ' ' {
+	for s < len(line) && (line[s] == ' ' || line[s] == '\t') {
 		s++
 	}
-	for _, w := range []string{"play", "sample", "synth", "play_chord", "play_pattern", "play_pattern_timed"} {
-		i := strings.Index(string(line), w+" ")
-		if i < 0 {
-			continue
-		}
-		start := len([]rune(string(line)[:i]))
-		end := start + len(w)
-		for end < len(line) && line[end] == ' ' {
-			end++
-		}
-		if end < len(line) && (line[end] == '(' || line[end] == '[') {
-			// a bracketed argument: (ring :e2, :g2).tick, up to its close
-			depth := 0
-			for ; end < len(line); end++ {
-				switch line[end] {
-				case '(', '[':
-					depth++
-				case ')', ']':
-					depth--
-				}
-				if depth == 0 {
-					end++
-					break
-				}
-			}
-		}
-		for end < len(line) && line[end] != ',' && line[end] != ' ' && line[end] != '#' && line[end] != ')' {
-			end++
-		}
-		return start, end
-	}
 	e := len(line)
-	for e > s && line[e-1] == ' ' {
+	if i := strings.Index(string(line), "//"); i >= 0 {
+		e = len([]rune(string(line)[:i]))
+	}
+	if m := chainHead.FindStringSubmatchIndex(string(line)); m != nil {
+		return len([]rune(string(line)[:m[2]])), len([]rune(string(line)[:m[3]]))
+	}
+	for e > s && (line[e-1] == ' ' || line[e-1] == '\t') {
 		e--
 	}
 	return s, e

@@ -8,7 +8,7 @@
     imp                  a click, this many times a second                                                                                            i insert│
                                                                                                                                                               │
   ▾ Sequences                                                                                                                                                 │
-    seq                  one bar of steps: MIDI notes and _ rests; 60_62 splits a step in two                                                         i insert│
+    seq                  one bar of steps: MIDI notes and _ rests; _60 shares a step between a rest and 60                                            i insert│
     choose               picks one of its notes each time a seq plays ~a; a note twice is twice as likely                                             i insert│
     speed                plays a seq faster: 2.0 is two bars in one                                                                                   i insert│
     sp                   plays a sample for each step of a seq: \name (the Samples group lists them)                                                  i insert│

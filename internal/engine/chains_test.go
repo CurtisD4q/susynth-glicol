@@ -430,3 +430,21 @@ func TestChainStep(t *testing.T) {
 		}
 	}
 }
+
+// A chain's note lights where it is written, as the sound starts; a muted
+// chain's and the old set's do not.
+func TestChainNotesLight(t *testing.T) {
+	e := New()
+	e.Play()
+	e.mu.Lock()
+	e.playChainNotes([]ChainNote{
+		{Chain: "bass", Frame: 10, Note: 43, Voice: "sawsynth", Line: 2, From: 14, To: 16, Text: "43", Run: 3},
+		{Chain: OldPrefix + "lead", Frame: 10, Note: 60, Voice: "sawsynth", Line: 9, Run: 2},
+	})
+	e.mu.Unlock()
+	e.Render(SampleRate / 50)
+	l := e.LitLines(1)
+	if len(l) != 1 || l[0].Line != 2 || l[0].From != 14 || l[0].To != 16 || l[0].Text != "43" || l[0].Run != 3 {
+		t.Fatalf("lit %+v", l)
+	}
+}

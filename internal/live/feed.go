@@ -1,6 +1,7 @@
 package live
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -54,6 +55,19 @@ type feed struct {
 	// block starts on (a render that collects them)
 	record func(at int64, notes []engine.ChainNote)
 	pad    [][]float32 // the chains of a block Glicol starts part-way through
+
+	// lighting the code as it plays: where each heard chain's seq steps
+	// are written, for the code Glicol plays (and for the code given it,
+	// until that is taken in), the run each came from, Glicol's clock and
+	// the frame each chain's seq started counting from
+	clock     int64
+	steps     map[string]glicol.Steps
+	run       int
+	nextSteps map[string]glicol.Steps
+	nextRun   int
+	nextAt    int64 // the frame of Glicol's clock the next code is taken in on
+	codeRun   int   // the run of the code left for the next block
+	anchors   map[string]int64
 }
 
 func (f *feed) setVM(vm *glicolvm.VM) {
@@ -145,18 +159,19 @@ func (f *feed) setWaitBar(wait bool) {
 // setCode leaves code for the next block, with the samples it names. The
 // order its chains are written in is the order of the tracks.
 func (f *feed) setCode(code string, samples []sample) {
-	f.setCodeRenaming(code, samples, nil)
+	f.setCodeRenaming(code, samples, nil, 0)
 }
 
 // setCodeRenaming is setCode for code that renames chains that play now
 // (a set being mixed out): until it is taken in, from's sound is to's.
-func (f *feed) setCodeRenaming(code string, samples []sample, rename map[string]string) {
+// run is the run the code came from, for lighting it as it plays.
+func (f *feed) setCodeRenaming(code string, samples []sample, rename map[string]string, run int) {
 	order := glicol.Heard(code)
 	for i, n := range order {
 		order[i] = trackName(n)
 	}
 	f.mu.Lock()
-	f.code, f.order, f.samples, f.rename = &code, order, samples, rename
+	f.code, f.order, f.samples, f.rename, f.codeRun = &code, order, samples, rename, run
 	f.mu.Unlock()
 }
 
@@ -255,8 +270,11 @@ func (f *feed) Chains(at int64, n int) ([]string, [][]float32) {
 		f.seen = nn
 	}
 	for _, nt := range f.vm.Notes() {
-		f.notes = append(f.notes, engine.ChainNote{Chain: trackName(nt.Chain), Frame: lead + nt.Frame, Note: nt.Note, Voice: nt.Voice, Length: nt.Length})
+		cn := engine.ChainNote{Chain: trackName(nt.Chain), Frame: lead + nt.Frame, Note: nt.Note, Voice: nt.Voice, Length: nt.Length}
+		f.light(&cn, nt.Chain, f.clock+int64(nt.Frame))
+		f.notes = append(f.notes, cn)
 	}
+	f.clock += int64(n - lead)
 	if f.record != nil && len(f.notes) > 0 {
 		f.record(at, f.notes)
 	}
@@ -286,6 +304,71 @@ func (f *feed) Notes() []engine.ChainNote {
 	return f.notes
 }
 
+// takenAt is the frame of Glicol's clock that code given it now is taken
+// in on: the start of the next block it makes, or the bar line from then
+// when changes wait for the bar.
+func (f *feed) takenAt() int64 {
+	at := f.clock + int64(f.vm.Pending())
+	if f.waitBar && f.sentBPM > 0 && at > 0 {
+		if bar := int64(240 / f.sentBPM * engine.SampleRate); bar > 0 {
+			at = (at + bar - 1) / bar * bar
+		}
+	}
+	return at
+}
+
+// takeSteps makes the code given Glicol the one lit, from the frame it is
+// taken in on. A chain new in it starts its seq's count there.
+func (f *feed) takeSteps(at int64) {
+	if f.nextSteps == nil || at < f.nextAt {
+		return
+	}
+	if f.anchors == nil {
+		f.anchors = map[string]int64{}
+	}
+	for name := range f.nextSteps {
+		if _, had := f.steps[name]; !had {
+			f.anchors[name] = f.nextAt
+		}
+	}
+	for name := range f.anchors {
+		if _, has := f.nextSteps[name]; !has {
+			delete(f.anchors, name)
+		}
+	}
+	f.steps, f.run, f.nextSteps = f.nextSteps, f.nextRun, nil
+}
+
+// lightTol is how far from its step, in frames, a note may fall and still
+// be that step's: Glicol finds a step by whole frames.
+const lightTol = 3
+
+// light says where a chain's note is written: the seq step that played
+// it, or else the chain's name. A note no step of the code can have played
+// (its seq restarted out of step with the clock, or the tempo changed)
+// lights the name.
+func (f *feed) light(cn *engine.ChainNote, chain string, at int64) {
+	f.takeSteps(at)
+	st, ok := f.steps[chain]
+	if !ok || f.sentBPM <= 0 {
+		return
+	}
+	span := st.Name
+	if len(st.Steps) > 0 && st.Speed > 0 {
+		bar := int64(240 / f.sentBPM * engine.SampleRate / st.Speed)
+		if bar > 0 {
+			pos := (at - f.anchors[chain]) % bar
+			if pos < 0 {
+				pos += bar
+			}
+			if step, ok := st.Find(float64(pos)/float64(bar), int(math.Round(cn.Note)), lightTol/float64(bar)); ok {
+				span = step.Span
+			}
+		}
+	}
+	cn.Line, cn.From, cn.To, cn.Text, cn.Run = span.Line, span.From, span.To, span.Text, f.run
+}
+
 // padFront moves each chain's sound lead frames later in a block of n,
 // with silence before it.
 func (f *feed) padFront(bufs [][]float32, lead, n int) [][]float32 {
@@ -311,6 +394,7 @@ func (f *feed) prepare() error {
 		if err := f.vm.Clear(); err != nil {
 			return err
 		}
+		f.clock, f.steps, f.nextSteps, f.anchors = 0, nil, nil, nil
 	}
 	if !f.sentAny || f.waitBar != f.sentBar {
 		if err := f.vm.WaitForBar(f.waitBar); err != nil {
@@ -346,8 +430,11 @@ func (f *feed) prepare() error {
 			if _, refused := err.(*glicolvm.Error); !refused {
 				return err
 			}
-		} else if f.rename != nil {
-			f.vm.RenameUntilTaken(f.rename)
+		} else {
+			if f.rename != nil {
+				f.vm.RenameUntilTaken(f.rename)
+			}
+			f.nextSteps, f.nextRun, f.nextAt = glicol.SeqSteps(code), f.codeRun, f.takenAt()
 		}
 		f.rename = nil
 	}

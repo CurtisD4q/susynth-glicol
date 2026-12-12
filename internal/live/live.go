@@ -542,7 +542,7 @@ func (s *Seq) run(id int, code string) {
 	}
 	s.running = true
 	s.mu.Unlock()
-	s.feed.setCodeRenaming(code, samples, rename)
+	s.feed.setCodeRenaming(code, samples, rename, id)
 	s.usePlugs(code)
 	if !was {
 		s.start()

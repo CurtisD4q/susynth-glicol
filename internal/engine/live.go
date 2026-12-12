@@ -248,6 +248,10 @@ func (f *trackFilter) active(step int) bool {
 type LitLine struct {
 	Line, Run int
 	Age       float64 // seconds since it was heard
+	// From and To are the characters of the line to light (To 0: the
+	// editor finds them), and Text what the code said there.
+	From, To int
+	Text     string
 }
 
 // litKeep is how long a started sound stays listed for LitLines.
@@ -256,6 +260,8 @@ const litKeep = SampleRate
 type litHit struct {
 	at        int64
 	line, run int
+	from, to  int
+	text      string
 }
 
 // LitLines lists the lines (with the run that played them) whose sounds
@@ -269,7 +275,7 @@ func (e *Engine) LitLines(window float64) []LitLine {
 	var out []LitLine
 	for _, h := range e.lit {
 		if h.at >= from && h.at <= heard {
-			out = append(out, LitLine{Line: h.line, Run: h.run, Age: float64(heard-h.at) / SampleRate})
+			out = append(out, LitLine{Line: h.line, Run: h.run, Age: float64(heard-h.at) / SampleRate, From: h.from, To: h.to, Text: h.text})
 		}
 	}
 	return out

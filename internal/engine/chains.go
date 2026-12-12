@@ -37,6 +37,11 @@ type ChainNote struct {
 	Note   float64
 	Voice  string
 	Length float64
+	// Where in the code the note is written, to light it as it plays: the
+	// line (from 1, 0: nowhere known), its characters and what they say,
+	// and the run that gave the code.
+	Line, From, To, Run int
+	Text                string
 }
 
 // Played is a note a chain played: the chain, the sample it starts on (on
@@ -177,6 +182,9 @@ func (e *Engine) playChainNotes(notes []ChainNote) {
 		label, src := chainStep(cn)
 		t.hist = append(t.hist, stamp{rn.At, label})
 		t.src = src
+		if cn.Line > 0 && audible(t, e.anySolo()) && !isOld(t.name) {
+			e.lit = append(e.lit, litHit{at: rn.At, line: cn.Line, run: cn.Run, from: cn.From, to: cn.To, text: cn.Text})
+		}
 		if t.touch == nil {
 			t.touch = map[string]rollTouch{}
 		}

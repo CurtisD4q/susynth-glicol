@@ -80,38 +80,40 @@ func TestNudgeChangesTheNumberAndUndoes(t *testing.T) {
 
 func TestLitRowsFollowEdits(t *testing.T) {
 	a := testApp()
+	a.ed = newEditor("// bpm 120\nbass: seq 36 _ 43 _ >> sawsynth 0.01 0.2\n  >> mul 0.3\n")
+	a.lineSnap = a.ed.Lines()
 	a.eng.Play()
 	a.eng.ThreadStarted("bass", true)
 	a.runStarted(7)
-	a.lineSnap = a.ed.Lines()
-	// two lines added above the loop after it ran
+	// two lines added above the chain after it ran
 	a.ed.row, a.ed.col = 0, 0
-	a.ed.InsertText("# a\n# b\n")
+	a.ed.InsertText("// a\n// b\n")
 	a.edited()
-	h := engine.Hit{At: 100, Track: "bass", Word: "60", Line: 3, Run: 7}
+	h := engine.Hit{At: 100, Track: "bass", Word: "60", Line: 2, Run: 7}
 	h.Params.Gain = 1
 	h.Params.Wave, h.Params.Note = "sine", 60
 	a.eng.Schedule(h)
 	a.eng.Render(engine.SampleRate / 50)
 	lit := a.litRows()
-	if _, ok := lit[4]; !ok || len(lit) != 1 {
-		t.Fatalf("lit rows %v, want row 4 (line 3 moved down two)", lit)
+	if len(lit[3]) != 1 || len(lit) != 1 {
+		t.Fatalf("lit rows %v, want row 3 (line 2 moved down two)", lit)
 	}
-	if s, e := litSpan([]rune(a.ed.Line(4))); a.ed.Line(4)[s:e] != ">> lpf 300.0 1.0" {
-		t.Fatalf("lit span %q", a.ed.Line(4)[s:e])
+	line := []rune(a.ed.Line(3))
+	// the step that played, where the line still says it
+	if s, e := litCols(line, engine.LitLine{From: 15, To: 17, Text: "43"}); string(line[s:e]) != "43" {
+		t.Errorf("lit %q, want the step 43", string(line[s:e]))
+	}
+	// a step the line no longer says there: the chain's name
+	if s, e := litCols(line, engine.LitLine{From: 15, To: 17, Text: "45"}); string(line[s:e]) != "bass" {
+		t.Errorf("lit %q, want the chain's name", string(line[s:e]))
 	}
 	for in, want := range map[string]string{
-		"  play (ring :e2, :g2).tick, release: 0.2": "play (ring :e2, :g2).tick",
-		"  8.times { sample :hh, amp: 0.3 }":        "sample :hh",
-		"  sleep 1":                                 "sleep 1",
+		"  ~lfo: sin 0.2 // slow": "~lfo",
+		"  >> lpf 300.0 1.0 // a": ">> lpf 300.0 1.0",
 	} {
 		s, e := litSpan([]rune(in))
 		if got := string([]rune(in)[s:e]); got != want {
 			t.Errorf("litSpan(%q) = %q, want %q", in, got, want)
 		}
-	}
-	screen := strings.Join(a.drawRows(110), "\n")
-	if !strings.Contains(screen, ">> lpf 300.0 1.0") {
-		t.Fatal(screen)
 	}
 }

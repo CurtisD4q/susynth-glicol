@@ -97,9 +97,9 @@ func (a *App) drawEditor(f *frame, x, y, w, h int) (int, int) {
 		}
 		f.text(x+1, yy, lineNumber(row+1, digits), num, digits)
 		a.drawCode(f, x+gutterW, yy, a.ed.lines[row], a.ed.left, textW, base)
-		if _, on := lit[row]; on {
-			// the sound this line made is starting now
-			s, e := litSpan(a.ed.lines[row])
+		for _, l := range lit[row] {
+			// a sound this line made is starting now: the step that played it
+			s, e := litCols(a.ed.lines[row], l)
 			for c := max(s, a.ed.left); c < e && c-a.ed.left < textW; c++ {
 				f.tint(x+gutterW+c-a.ed.left, yy, litStyle(th))
 			}

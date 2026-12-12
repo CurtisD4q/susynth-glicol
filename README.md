@@ -28,7 +28,7 @@ bass: seq 36 _ _36 _ 39 _ _34 _ >> sawsynth 0.01 0.2
 lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15 >> mul 0.12 >> plate 0.2
 ```
 
-![susynth-glicol playing a set of six chains: the code on the left, and on the right each chain's track with its meter, what it last played and the bar's steps](screenshots/play.png)
+![susynth-glicol playing a set of six chains: the code on the left lights up step by step as the notes play, and on the right each chain's track has its meter, what it last played and the bar's steps](screenshots/play.png)
 
 ## Contents
 
@@ -66,7 +66,8 @@ lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15 >> mul 0.12 >> plate 0.2
 * **Every note is known.** Glicol's `seq` marks each note it plays with a single sample. The
   crate reads those off every `seq` that a synth, drum or sample follows, and says which
   chain it is heard in, following `~references`. That gives the piano roll, MIDI export,
-  notes to other synths, and chains that play plug-ins.
+  notes to other synths, chains that play plug-ins, and the code lighting up: each note is
+  matched to the `seq` step that played it, timed as Glicol times its steps.
 * **Code is tried first.** A change goes to a second copy of the engine before the one you
   hear, so code Glicol cannot take is refused with its reason in plain words, and the music
   plays on.
@@ -213,6 +214,12 @@ through them, and `Esc` goes back to Play.
 Press `Alt+Enter`. The kick, hats, bass and lead start together, on the bar. Press `^G` to
 stop everything.
 
+While it plays, the code lights up: as each note starts, the `seq` step that played it turns
+amber and bold for a moment, so you can see where each chain is in its bar. A `~m` step
+lights as the note it chose plays. Where the step cannot be known (a chain whose notes come
+from two `seq`s, or one restarted out of step by a change heard at once), the chain's name
+lights instead.
+
 ### 3. Write your first chain
 
 Clear the starter with `^A` then `Delete`, and type:
@@ -231,10 +238,11 @@ Edit the chain and press `Alt+Enter` again. Glicol changes only the chains that 
 everything else plays on without a gap, and you hear the new version from the next bar:
 
 ```
-beat: seq 60 _ 60 60_60 >> bd 0.2 >> mul 0.5
+beat: seq 60 _ 60 _60 >> bd 0.2 >> mul 0.5
 ```
 
-`60_60` splits a step in two. **Changes heard** in Settings says when a change reaches the
+A word of several notes shares its step out: `_60` is a rest and then 60 half a step later,
+and `60_62` is 60, a rest and 62, a third of a step each. **Changes heard** in Settings says when a change reaches the
 music: on the **next bar** (Glicol's own way, and the default, so a new `seq` is in step with
 the others) or **at once**, within a few milliseconds.
 
