@@ -98,7 +98,7 @@ func (e *Engine) SetChains(f ChainFeed) {
 }
 
 // takeChains is this block's chains. A chain heard for the first time
-// starts a track, as a live_loop did, and a chain that is gone ends its
+// starts a track, and a chain that is gone ends its
 // track. e.mu is held.
 func (e *Engine) takeChains(n int, in []float32) (names []string, bufs [][]float32) {
 	if it, ok := e.chains.(InputTaker); ok {

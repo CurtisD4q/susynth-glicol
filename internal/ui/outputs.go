@@ -66,7 +66,7 @@ func (a *App) applyOSCIn() error {
 }
 
 // applyInput connects or disconnects live audio input to match the
-// settings, and tells Ruby whether sound_in can play.
+// settings: ~input in the code, and // record, take it.
 func (a *App) applyInput() {
 	if a.feed != nil && !a.cfg.Input {
 		a.eng.SetInput(nil)

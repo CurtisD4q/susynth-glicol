@@ -43,7 +43,7 @@ func DataDir() string {
 	return Expand("~/.local/share/" + app)
 }
 
-// SetsDir holds saved sets (.rb files).
+// SetsDir holds saved sets (.glicol files).
 func SetsDir() string { return filepath.Join(DataDir(), "sets") }
 
 // RecordingsDir holds recorded WAV files.
@@ -60,7 +60,8 @@ func SamplesDir() string { return filepath.Join(DataDir(), "samples") }
 // SetlistFile is the performance set list, one set name per line.
 func SetlistFile() string { return filepath.Join(ConfigDir(), "setlist.txt") }
 
-// CacheDir holds Ruby compiled to machine code, so later starts are quick.
+// CacheDir holds Glicol's engine compiled to machine code, so later starts
+// are quick.
 func CacheDir() string {
 	if d := os.Getenv("SUSYNTH_GLICOL_CACHE"); d != "" {
 		return Expand(d)

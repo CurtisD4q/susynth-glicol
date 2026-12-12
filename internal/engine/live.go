@@ -42,7 +42,7 @@ func (e *Engine) SetDownbeat(t float64) {
 }
 
 // SetBPMAt changes the tempo from t seconds on, so a use_bpm that runs on a
-// beat moves the grid from that beat, not from whenever Ruby got there.
+// beat moves the grid from that beat, not from whenever the code got there.
 func (e *Engine) SetBPMAt(b, t float64) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

@@ -24,7 +24,7 @@ import (
 const maxWorkers = 7
 
 // liveCores is the fewest processor cores on which a live render shares
-// its work. Playing live, Ruby, the plug-ins' helpers, the screen and the
+// its work. Playing live, Glicol, the plug-ins' helpers, the screen and the
 // sound server need cores too; with fewer than this the helpers only wait
 // their turn for one (measured on two cores: four milliseconds of work
 // shared two ways took three, and a helper woke up to milliseconds late),

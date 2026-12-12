@@ -38,7 +38,7 @@ import (
 // Options come from the command line.
 type Options struct {
 	Version string // the release, shown on the Help page
-	File    string // optional .rb set to open
+	File    string // optional .glicol set to open
 	Sink    string // overrides config when non-empty
 	Theme   string // overrides config when non-empty
 	// NoRecovery keeps no copy of unsaved code to offer back after a crash.
@@ -182,7 +182,7 @@ func Run(o Options) error {
 		cfg.Theme = o.Theme
 	}
 	if !mint.Interactive() {
-		return errors.New("susynth-glicol needs an interactive terminal (for headless use try: susynth-glicol render set.syn -o out.wav)")
+		return errors.New("susynth-glicol needs an interactive terminal (for headless use try: susynth-glicol render -o out.wav set.glicol)")
 	}
 	a := newApp(cfg)
 	a.version = o.Version
@@ -388,7 +388,7 @@ func (a *App) cycleAudio() { a.stepAudio(1) }
 // ---- keys -------------------------------------------------------------------
 
 // loopRe finds the line a heard chain begins on: "bass: saw 55". A chain
-// is what a live_loop was in susynth-glicol: a track.
+// is a track.
 var loopRe = regexp.MustCompile(`^\s*([a-z][a-z0-9_]*)\s*:`)
 
 // trackOnCursor finds the chain the cursor is in and its track number.

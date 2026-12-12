@@ -162,7 +162,7 @@ const (
 // Voice is one sounding note. Create with New; read with Next.
 type Voice struct {
 	Track int
-	ID    int64   // the Ruby node that started it, for control (0: none)
+	ID    int64   // the node that started it, for control (0: none)
 	Bus   int64   // the with_fx unit it plays into (0: its track)
 	Sends []Send  // shares of it that also go to buses
 	Gain  float32 // the track gain the engine mixer last applied

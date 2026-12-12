@@ -11,7 +11,7 @@ import (
 // block), but its sound is sent out to the plug-in and comes back.
 //
 // A plug-in is one instance however many times its block runs, so units
-// for the same plug-in are one unit: a live_loop that opens it on every
+// for the same plug-in are one unit: a block that opens it on every
 // pass keeps feeding the same reverb, tail and all, rather than a new one.
 
 // plugUnitPrefix marks an effect unit's name as a plug-in's.

@@ -20,7 +20,7 @@ const (
 
 // Realtime asks the system to run the calling thread (which must be locked
 // to its goroutine) ahead of ordinary programs at priority, so the screen,
-// Ruby or another program cannot hold the sound up. restore puts the
+// Glicol or another program cannot hold the sound up. restore puts the
 // thread back.
 // The system refuses unless susynth-glicol is allowed real-time priority (see
 // the README: "Real-time priority").

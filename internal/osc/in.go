@@ -194,7 +194,7 @@ func Typed(addr string, args []string) []byte {
 	return append(str(b, tags), payload...)
 }
 
-// Code is how Ruby takes an incoming argument: "i:3", "f:0.5", "s:text".
+// Code is how an incoming argument is written for the sequencer: "i:3", "f:0.5", "s:text".
 func Code(a any) string {
 	switch v := a.(type) {
 	case int32:

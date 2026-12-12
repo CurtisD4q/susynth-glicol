@@ -1,7 +1,7 @@
 // Package engine is the audio core. The sample counter is the master clock.
-// Code running in the Ruby sandbox decides what plays and when; it sends
-// timed hits ahead of time, and the engine starts each one on the exact
-// sample it is due. Everything else (UI, recording, MIDI clock) follows from
+// Glicol's chains come in a block at a time (the chain feed), and sounds
+// of the engine's own (samples, SFZ notes, auditions) come as timed hits,
+// each started on the exact sample it is due. Everything else (UI, recording, MIDI clock) follows from
 // the same counter.
 package engine
 
@@ -48,7 +48,7 @@ type Hit struct {
 	Line   int // source line, for the editor
 	Run    int // the run that made the code, for the editor
 
-	// Node is the Ruby node the sound belongs to (0: none). A hit with Ctl
+	// Node is the node the sound belongs to (0: none). A hit with Ctl
 	// set starts nothing: it changes the playing sounds of that node.
 	Node     int64
 	Ctl      *synth.Control
@@ -78,7 +78,7 @@ type Hit struct {
 // TrackCtl is a change code makes to a track's controls (track_level,
 // track_filter, track_mute), as the live keys do.
 type TrackCtl struct {
-	Name  string // the track: a live_loop or thread name
+	Name  string // the track: a chain's name
 	Op    string // "level", "filter" or "mute"
 	Value float64
 }
@@ -437,7 +437,7 @@ func (e *Engine) Schedule(hs ...Hit) {
 }
 
 // track returns (creating) the track for a thread name. Tracks get a number
-// (for Alt+u / Alt+k) only once they are worth showing: a live_loop, or a
+// (for Alt+u / Alt+k) only once they are worth showing: a chain, or a
 // thread that played something. One-off runs that only define loops stay hidden.
 func (e *Engine) track(name string) *track {
 	t, ok := e.tracks[name]
@@ -463,7 +463,7 @@ func (e *Engine) number(t *track) {
 	t.id = id
 }
 
-// ThreadStarted records that a live_loop or thread with this name is running.
+// ThreadStarted records that a chain (or a bus) with this name is playing.
 func (e *Engine) ThreadStarted(name string, loop bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -1158,7 +1158,7 @@ type StepCell struct {
 	Label byte
 }
 
-// TrackView is what the UI shows for one track (a live_loop or thread).
+// TrackView is what the UI shows for one track (a chain, or a bus).
 type TrackView struct {
 	ID    int
 	Name  string
@@ -1715,7 +1715,7 @@ func (e *Engine) Roll(pastBeats, futureBeats float64) RollView {
 	for _, t := range e.tracks {
 		v.Span.Merge(t.span)
 	}
-	// notes Ruby has already scheduled but the engine hasn't started yet
+	// notes already scheduled that the engine hasn't started yet
 	queued := map[*track]map[string]rollTouch{}
 	for _, h := range e.queue {
 		if h.At > to {

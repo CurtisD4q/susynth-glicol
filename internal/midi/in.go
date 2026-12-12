@@ -92,7 +92,7 @@ func message(status byte, d []byte) Message {
 }
 
 // Cue is the cue Ruby gets for this message from port, as Sonic Pi names
-// it ("/midi:midic1d0:1/note_on"), and its values typed for Ruby ("i:60").
+// it ("/midi:midic1d0:1/note_on"), and its values typed as OSC's are ("i:60").
 func (m Message) Cue(port string) (path string, args []string) {
 	args = make([]string, len(m.Values))
 	for i, v := range m.Values {
