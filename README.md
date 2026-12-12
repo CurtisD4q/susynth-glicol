@@ -1,62 +1,104 @@
 # susynth-glicol
 
-A terminal instrument for live-coding music in **[Glicol](https://glicol.org)**. It is
-[susynth-sonicpi](https://github.com/CurtisD4q/susynth-sonicpi) (once susynth) with the Ruby sandbox taken out and
-Glicol's own engine put in: Glicol, written in Rust, compiled to WebAssembly and run by
-[wazero](https://github.com/tetratelabs/wazero) inside one standalone Go binary.
+A terminal instrument for live-coding music in **[Glicol](https://glicol.org)**. You write
+chains of nodes in an editor pane, press `Alt+Enter`, and hear the change from the next bar.
+One standalone Go binary: no cgo, no Rust, no browser and no external player programs.
+
+It runs **Glicol's own engine** (Glicol 0.13.5, written in Rust), compiled to WebAssembly
+and kept in a sandbox, so a set sounds as it does on glicol.org. Around it is everything
+[susynth-sonicpi](https://github.com/CurtisD4q/susynth-sonicpi) has: a **mixing desk** with a
+track for every chain, a **piano roll** of every note, **Sonic Pi's samples**, **CLAP and VST3
+plug-ins**, **SFZ instruments**, **MIDI and OSC**, live **audio input**, a **set list** for a
+show, and **Ableton Link** to keep time with others.
 
 **Install:** `curl -fsSL https://raw.githubusercontent.com/CurtisD4q/susynth-glicol/main/install.sh | sh` (Linux; there are macOS builds too, which are not tested; [more ways below](#install)).
 
-**Status: plays Glicol, live and to a file.** Ruby is gone. Each chain that is heard
-(`bass: saw 55`) is a track in the mixer, with its level, mute, solo, filter and meter, and
-a change is taken in at the next bar, as Glicol does it. The editor colours Glicol, says what
-is wrong with code in plain words, and its Sounds, Help and Settings pages are Glicol's.
+```
+// bpm 120
+kick: seq 60 60 60 60 >> bd 0.3 >> mul 0.5
 
-Glicol's `sp` plays Sonic Pi's samples, which come with the program (`sp \bd_haus`), and
-the banks in your samples folder (`sp \mybank`, `sp \mybank_2` for its third file). With
-Link on, the first run starts on the session's bar line. The piano roll shows every note
-Glicol's `seq` nodes play, and `susynth-glicol midi` writes them to a MIDI file. The
-same notes can go to a MIDI output and to SuperDirt as they play; `~input` brings live
-audio into the code; and OSC messages (`/glicol/amp 0.2`) move numbers in the code as
-it plays. CLAP and VST3 plug-ins play a chain's notes or take its sound, named in a
-comment: `// lead plays Surge XT`, `// lead through Valhalla Room`. They run in a helper
-program, `susynth-glicol-plughost`, so one that crashes cannot take the music down. Free sampled
-instruments play on the built-in player with no plug-in: `susynth-glicol instruments install
-piano`, then `// keys plays sfz piano`. The Perform page keeps a set list for a show: go
-live with the next set, or mix it in beside the one playing and fade the old one out.
-Alt+w writes the faders, filters and mutes moved live into the set as `// move` comments
-that make them again.
+hat: seq _60 _60 _60 _~h~h >> hh 0.03 >> mul 0.3
+~h: choose 60
 
-```sh
-make build
-./susynth-glicol examples/first.glicol                       # the live editor
-./susynth-glicol render -seconds 8 examples/first.glicol     # to a WAV file, through the mixer
-./susynth-glicol render -raw examples/first.glicol           # Glicol's own sound, no mixer
-./susynth-glicol check examples/first.glicol
-./susynth-glicol soak -seconds 30 -edit 4s examples/glass_circuit.glicol
+bass: seq 36 _ _36 _ 39 _ _34 _ >> sawsynth 0.01 0.2
+  >> lpf ~sweep 1.0 >> mul 0.3
+~sweep: sin 0.2 >> mul 300 >> add 600
+
+// lead plays Surge XT
+lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15 >> mul 0.12 >> plate 0.2
 ```
 
-A set's tempo is the one in Settings (120 to begin with), unless a comment says otherwise:
-`// bpm 140`.
+## Contents
 
-Two things differ from Glicol alone. Code that makes Glicol itself fail is refused before
-it is heard (Glicol 0.13.5 fails on `pan` with a number: use `pan ~p` with `~p: sig 0.5`).
-And a sample that is not a number, which a note far out of range gives, is played as
-silence and counted.
+* [How it works](#how-it-works)
+* [Install](#install): [prerequisites](#prerequisites), [build from source](#build-from-source), [quick start](#quick-start)
+* [Guide: play live](#guide-play-live): from your first chain to performing a set list
+* [Mix](#mix): choosing tracks, the Mixer, live moves as code, delay compensation
+* [Use more than one monitor](#use-more-than-one-monitor): Tracks, the piano roll, the Mixer or the log in windows of their own
+* [Plug-ins and instruments](#plug-ins-and-instruments): CLAP and VST3 instruments and effects, presets, SFZ instruments
+* [Play with others](#play-with-others): Link, MIDI out and MIDI learn, live audio input, OSC
+* [Glicol here](#glicol-here): the language, what differs from glicol.org, samples
+* [Keys](#keys)
+* [Reference](#reference): where things are kept, build, tools, libraries, verification status, known gaps
+
+## How it works
+
+```
+  terminal UI (Go)  ──code──▶  live (Go middleman)  ──code, "a block"──▶  Glicol's engine
+        ▲                         │        ▲                               (Rust, in WebAssembly)
+        │ tracks, errors, notes   │        └──── each chain's sound, the notes ────┘
+        │                         ▼
+        └──────────────── audio engine (Go) ──▶ sound card / WAV / MIDI / OSC
+```
+
+* **Glicol's own engine.** A small Rust crate (`glicol/`) wraps Glicol 0.13.5 and is
+  compiled to WebAssembly, then run by [wazero](https://github.com/tetratelabs/wazero), a
+  pure-Go runtime. Glicol makes every sample of sound; nothing is translated.
+* **Sandboxed.** The engine has no network and no file system. It can only make sound.
+* **Quick to start.** The engine is compiled for your computer once and kept: a launch has it
+  ready in about 55 ms (about a second the first time). Installing does the compiling, so
+  the first launch is as quick as any other.
+* **Every chain is a track.** Glicol gives each chain with a plain name (`bass: …`) its own
+  sound as well as the mix, so each is a track in the mixer, with its level, mute, solo,
+  filter and meter.
+* **Every note is known.** Glicol's `seq` marks each note it plays with a single sample. The
+  crate reads those off every `seq` that a synth, drum or sample follows, and says which
+  chain it is heard in, following `~references`. That gives the piano roll, MIDI export,
+  notes to other synths, and chains that play plug-ins.
+* **Code is tried first.** A change goes to a second copy of the engine before the one you
+  hear, so code Glicol cannot take is refused with its reason in plain words, and the music
+  plays on.
+* **The audio engine** (`internal/engine`) mixes the tracks, records, meters, and sends MIDI
+  and OSC, as in susynth-sonicpi.
+* **Plug-ins** run in a helper program, `susynth-glicol-plughost`, one per plug-in, so one
+  that crashes cannot take susynth-glicol down.
 
 ## Install
+
+One command downloads the newest release, checks it and installs it (Linux; the macOS
+builds are not tested):
 
 ```
 curl -fsSL https://raw.githubusercontent.com/CurtisD4q/susynth-glicol/main/install.sh | sh
 ```
 
-That is all it takes: no Go, no Rust and no source checkout. It downloads the newest release for your machine (while there are only pre-releases, the newest pre-release) and puts `susynth-glicol` in `~/.local/bin`. If that folder is not on your PATH, the installer prints the line to add. Installing ends by compiling Glicol's engine for this computer, which takes a moment once, so the first launch starts at once. After that, run `susynth-glicol` from anywhere; `man susynth-glicol` has its manual.
+That is all it takes: no Go, no Rust and no source checkout. It takes the newest release
+(while there are only pre-releases, the newest pre-release) and puts `susynth-glicol` and its
+helper in `~/.local/bin`. If that folder is not on your PATH, the installer prints the line to
+add. Installing ends by compiling Glicol's engine for this computer, which takes a moment
+once, so the first launch starts at once. After that, run `susynth-glicol` from anywhere;
+`man susynth-glicol` has its manual.
 
-- **For everyone:** add `-s -- --system` after `sh` to install in `/usr/local`.
-- **A given release:** put `VERSION=1.0.0` before `sh`.
-- **On Windows:** unpack the `windows-amd64` archive and put `susynth-glicol.exe` in a folder on your PATH.
+* **For everyone:** add `-s -- --system` after `sh` to install in `/usr/local`.
+* **A given release:** put `VERSION=1.0.0` before `sh`.
+* **On Windows:** unpack the `windows-amd64` archive and put `susynth-glicol.exe` in a folder
+  on your PATH. Only `render`, `check` and `midi` work there.
 
-Before installing anything, the script makes two checks. The checksum shows the download arrived whole. The build attestation shows the archive came out of this repository's release workflow. The second check needs the [GitHub CLI](https://cli.github.com), logged in; without it the script says so and goes by the checksum alone. Put `ATTEST=require` before `sh` to refuse the install unless both checks pass.
+The script makes two checks before it installs anything. The checksum shows the download
+arrived whole. The build attestation shows the archive came out of this repository's release
+workflow. The second check needs the [GitHub CLI](https://cli.github.com), logged in; without
+it the script says so and goes by the checksum alone. Put `ATTEST=require` before `sh` to
+refuse the install unless both checks pass.
 
 You can also install by hand, which works on a machine with no internet:
 
@@ -65,69 +107,693 @@ You can also install by hand, which works on a machine with no internet:
 3. Where the GitHub CLI is available, `gh attestation verify susynth-glicol-*.tar.gz --repo CurtisD4q/susynth-glicol --signer-repo CurtisD4q/pmin` checks who built it.
 4. Unpack it and run `./susynth-glicol install`. The download can be deleted afterwards.
 
-`susynth-glicol version` says which release you have. `susynth-glicol uninstall` removes the program and its manual page, and keeps your sets, recordings, samples and settings.
+`susynth-glicol version` says which release you have; the Help page shows it too.
+`susynth-glicol uninstall` removes the program, its helper and its manual page, and keeps your
+sets, recordings, samples and settings.
 
 susynth-glicol installs beside susynth-sonicpi without touching it: its own name, helper,
 folders, settings and environment variables (`SUSYNTH_GLICOL_*`).
 
-## Plan
+### Prerequisites
 
-1. **Scaffold** (done): susynth's code (now susynth-sonicpi), renamed, building and tested.
-2. **Glicol in WebAssembly, offline** (done): a small Rust shim around Glicol's engine, embedded
-   as `glicol.wasm.gz`; `susynth-glicol render song.glicol -o out.wav`.
-3. **Live playback** (done): each Glicol chain is a track in the mixer; a change lands on
-   the bar. Ruby is removed.
-4. **Screens** (done): Glicol in the editor, errors in plain words, the Sounds, Help and
-   Settings pages, the manual page; the pages that need notes put away.
-5. **Samples and sync** (done): Sonic Pi's samples and your banks for Glicol's `sp`; the
-   first run starts on a Link session's bar line.
-6. **Release** (done) and the pmin catalogue entry.
+To **run** a prebuilt binary:
 
-Then what susynth-sonicpi has and the first release did not, now done too:
+| What | Needed? | Details |
+|---|---|---|
+| Operating system | Yes | Linux (x86-64 or ARM64): where susynth-glicol is developed and tested. There are macOS builds (Intel and Apple Silicon), which are not tested. On Windows only `render`, `check` and `midi` work; the live editor needs a Unix terminal. |
+| Terminal | Yes | UTF-8 with 256 colours (almost any modern terminal), at least 60 × 12; 120 × 32 or larger is comfortable. |
+| Sound | Recommended | Linux: PulseAudio or PipeWire, or ALSA (`libasound.so.2`, on nearly every desktop). macOS: nothing extra. Without sound it runs silent and can still record. |
+| Disk space | Yes | About 55 MB for the program (Sonic Pi's samples are built in), plus about 40 MB of cache, made when it is installed: Glicol's engine compiled for this computer. |
+| Rust, a browser, Glicol | No | Glicol's engine is built in. No other music software is needed. |
+| Your own samples | Optional | `.wav`, `.flac`, `.aiff`, `.mp3` or `.ogg` files in the samples folder. |
+| Plug-ins | Optional | CLAP plug-ins (Linux, macOS) and VST3 plug-ins (Linux). |
+| MIDI devices | Optional | Linux: a controller in for MIDI learn; a raw device (for example `/dev/snd/midiC1D0`) for MIDI out. |
+| SuperDirt | Optional | Only if you want to send notes to SuperCollider over OSC. |
 
-1. **Notes out of Glicol**: every note a `seq` plays, read from Glicol's engine; the piano
-   roll, and `susynth-glicol midi`.
-2. **Other gear**: the notes to a MIDI output and SuperDirt, OSC messages that set numbers
-   in the code (`/glicol/amp 0.2`), and live input through `~input`.
-3. **Plug-ins**: CLAP and VST3, played by a chain (`// lead plays Surge XT`) or taking its
-   sound (`// lead through Valhalla Room`).
-4. **SFZ instruments** on the built-in player (`// keys plays sfz piano`).
-5. **Perform**: the set list, mixing a set in, and live moves written as `// move` comments.
-6. **bench**: `susynth-glicol bench` times Glicol's side of a set.
-7. **Native tools**: Rust `bench` and `events` for the crate, with kept events for a few
-   sets (below). Late effects on a chain are compensated, and SFZ chains go through effects.
+To **build** from source:
 
-## Build from source
+| What | Needed? | Details |
+|---|---|---|
+| Go | Yes | 1.25 or newer. Dependencies are vendored, so no internet is needed. |
+| Rust | No | The engine is built by CI and committed (`internal/glicolvm/glicol.wasm.gz`). Only to change the crate in `glicol/`. |
+| C compiler | No | The build uses `CGO_ENABLED=0`. |
+| make | Optional | For `make build`, `make dist` and `make test`; plain `go build` works too. |
 
-```sh
-make build    # needs Go 1.25; the libraries are vendored
-make test
+### Build from source
+
+Needs Go 1.25 or newer. Every library is vendored, so nothing else is fetched:
+
+```
+git clone https://github.com/CurtisD4q/susynth-glicol
+cd susynth-glicol
+make install        # builds, then installs into ~/.local/bin
 ```
 
-Glicol's engine is the Rust crate in `glicol/`, around Glicol 0.13.5. The `glicol` workflow
-tests it, builds it for WebAssembly and commits the result as
-`internal/glicolvm/glicol.wasm.gz`, which the Go program embeds: building the program needs
-no Rust.
+After `make install` the cloned folder can be deleted.
 
-Two tools run the crate natively, for work on it:
+### Quick start
 
-```sh
+```
+susynth-glicol                                  # open the live editor
+susynth-glicol examples/first.glicol
+susynth-glicol render -seconds 30 set.glicol    # render a WAV, no sound device needed
+susynth-glicol render -stems set.glicol         # ... and a WAV for each chain, lined up
+susynth-glicol midi -seconds 30 set.glicol      # export a Standard MIDI File
+susynth-glicol check set.glicol                 # say what Glicol would refuse
+susynth-glicol samples                          # the sample banks in your samples folder
+susynth-glicol samples install tr808            # download a free sample library (samples packs lists them)
+susynth-glicol instruments                      # free SFZ instruments to download (piano, Rhodes, bass, drums)
+susynth-glicol plugins                          # the CLAP and VST3 plug-ins found
+susynth-glicol devices                          # audio outputs and MIDI devices
+susynth-glicol bench set.glicol                 # time Glicol's side of a set
+susynth-glicol warm                             # compile the engine now (installing does it)
+```
+
+Audio is built in (PulseAudio/PipeWire, ALSA, CoreAudio, WASAPI via oto), with a fallback to
+`pw-cat`/`paplay`/`aplay`. With nothing, it runs silent and `^R` still records a WAV. On Linux
+with PulseAudio or PipeWire, susynth-glicol plays to the sound server directly and asks it
+what has been heard, so the piano roll's line meets the sound.
+
+## Guide: play live
+
+### 1. Start it
+
+Run `susynth-glicol`. The editor opens with a starter set in it: a kick, a hi-hat, a bass
+whose filter sweeps, and a lead.
+
+The screen has four parts. Each pane's first row is its heading: a band with the pane's name
+on blue, and beside it what is worth knowing now.
+
+* **Code** (left): your code, coloured as Glicol: chain names, nodes, numbers, `~references`
+  and comments each in their own colour. A red bar marks a line Glicol refused. The line the
+  cursor is on has its number in blue.
+* **Tracks** (right): two rows for each chain that is heard: its number, name, meter and
+  level, then the bar's steps. `Alt+r` then a number puts another tool here: the piano roll,
+  the Mixer, the log, Sounds or Plug-ins ([more](#change-what-the-right-hand-pane-shows)).
+* **Bottom band**: the page, the set (`•` when it has changes not saved), then playing or
+  stopped with the tempo, the bar and its beats, and recording. At its right: Link, a change
+  waiting for its bar, and where the sound goes.
+* **Message row** (last): the latest error or action.
+
+The pages are Play, Sets, Recordings, Sounds, Settings, Help, Perform, Mixer, Tracks, Piano
+roll and Plug-ins. Press `Alt+m` (or `m` away from the editor) to open them as a pop-up in
+the middle of the screen: `↑` `↓` choose one and `Enter` opens it. `Alt+f` and `Alt+b` step
+through them, and `Esc` goes back to Play.
+
+### 2. Play the starter set
+
+Press `Alt+Enter`. The kick, hats, bass and lead start together, on the bar. Press `^G` to
+stop everything.
+
+### 3. Write your first chain
+
+Clear the starter with `^A` then `Delete`, and type:
+
+```
+beat: seq 60 60 60 60 >> bd 0.2 >> mul 0.5
+```
+
+Press `Alt+Enter` (or `^E`: both run the whole set, because Glicol always takes the whole
+code). A kick plays on every beat. A chain is a name, a colon, then nodes joined by `>>`.
+`seq` plays one bar: four steps here, one a beat. `60` is a note (middle C), and `_` is a rest.
+
+### 4. Change it while it plays
+
+Edit the chain and press `Alt+Enter` again. Glicol changes only the chains that differ, so
+everything else plays on without a gap, and you hear the new version from the next bar:
+
+```
+beat: seq 60 _ 60 60_60 >> bd 0.2 >> mul 0.5
+```
+
+`60_60` splits a step in two. **Changes heard** in Settings says when a change reaches the
+music: on the **next bar** (Glicol's own way, and the default, so a new `seq` is in step with
+the others) or **at once**, within a few milliseconds.
+
+**Live knobs:** put the cursor on a number and press `Ctrl+↑` / `Ctrl+↓` to nudge it
+(`Shift` for ten steps). While music plays, each nudge runs the code again. One `^Z` takes
+back a run of nudges. Where `Ctrl+↑` / `Ctrl+↓` are taken (macOS uses them for Mission
+Control), press `Alt+↑` / `Alt+↓` instead.
+
+### 5. Copy, cut, paste and undo
+
+* Hold **Shift** and use the arrow keys (or Home, End, PgUp, PgDn) to select; `^A` selects
+  everything.
+* `^C` copies and `^X` cuts the selection. With nothing selected they copy or cut the whole
+  line. `^V` pastes.
+* `Backspace` or `Delete` removes the selection. `^Z` undoes and `^Y` redoes. `^K` deletes the
+  line.
+* To paste code from glicol.org or anywhere else, use your terminal's own paste:
+  `Ctrl+Shift+V` on most Linux terminals, `Cmd+V` on macOS.
+* What you copy also goes to the system clipboard in terminals that support it (kitty,
+  WezTerm, iTerm2, Alacritty, foot, Windows Terminal and others).
+
+### 6. More chains, and chains that feed others
+
+Every chain with a plain name is heard, and is a track. A chain whose name starts with `~` is
+not heard by itself: other chains use it.
+
+```
+// bpm 120
+beat: seq 60 60 60 60 >> bd 0.2 >> mul 0.5
+
+bass: seq 36 _ 43 _ >> sawsynth 0.01 0.3 >> lpf ~cut 1.0 >> mul 0.3
+~cut: sin 0.25 >> mul 400 >> add 700
+
+arp: speed 2.0 >> seq ~n ~n ~n _ >> squsynth 0.005 0.1 >> mul 0.1
+~n: choose 60 63 67 70
+```
+
+* `// bpm 120` sets the tempo. Glicol has no word for it, so it is a comment of its own; 120
+  if none.
+* `lpf ~cut 1.0` takes its cutoff from `~cut`, a slow sine wave: the filter sweeps.
+* `speed 2.0 >> seq …` plays the `seq` twice as fast.
+* `~n: choose …` picks a note each time a step asks for `~n`.
+
+A chain can go on over several lines: start the next one with `>>`.
+
+### 7. Add effects
+
+Effects are nodes after the sound: `lpf` and `hpf` (cutoff in Hz, then Q), `plate` (a
+reverb), `delayms` (a delay, mixed back in with `mix`), `envperc` (a percussive envelope),
+`mul` and `add` (levels and ranges) and `pan`:
+
+```
+~lead: seq 72 _ 75 79 >> trisynth 0.01 0.2 >> mul 0.2
+~echo: ~lead >> delayms 375 >> mul 0.4
+lead: mix ~lead ~echo >> plate 0.3
+```
+
+For plug-in effects, see [effect plug-ins](#effect-plug-ins).
+
+### 8. Find sounds
+
+Open the Sounds page (`Alt+m`, Sounds). Glicol's nodes are in groups (oscillators,
+sequences, synths, drums, effects, mixing, samples), then the sample banks, SFZ instruments
+and plug-ins. Groups fold open and shut with `←` / `→`. Each has a line on what it does;
+`Enter` or `i` puts its example at the end of your set. `Esc` returns to the editor.
+
+### 9. Play samples
+
+`sp` plays a sample on each step of the `seq` before it:
+
+```
+drums: seq 60 _ 60 _ >> sp \bd_haus >> mul 0.6
+break: seq 60 >> sp \loop_amen
+```
+
+* **Sonic Pi's samples** come with the program, by their Sonic Pi names: `\bd_haus`,
+  `\drum_snare_hard`, `\loop_amen` and the rest.
+* **Your own:** put `.wav`, `.flac`, `.aiff`, `.mp3` or `.ogg` files in the samples folder
+  (shown on Settings; by default `~/.local/share/susynth-glicol/samples`). A folder `kit/`
+  becomes `\kit` (its first file), `\kit_1`, `\kit_2`, … for the others.
+* **Free libraries:** `susynth-glicol samples packs` lists three free (CC0) libraries, and
+  `susynth-glicol samples install tr808` downloads one: the TR-808 (13 MB), the Versilian
+  Community Sample Library or VSCO 2's orchestral recordings.
+
+Files at any sample rate are converted to 48 kHz once, when they load. A sample the code
+names that cannot be found is said, with its line, before anything is heard.
+
+### 10. Watch the piano roll
+
+Press `Alt+r` then `2` to swap Tracks for a live piano roll:
+
+* time runs left to right, and the bright line near the right edge is *now*
+* pitched notes sit on a grid of octaves, with each row named down the left; drums and
+  samples get their own lanes underneath
+* each chain has its own colour (key along the bottom), and muted chains turn grey
+* dashed lines mark the beats, bold ones the bars
+* a note lasts as long as its synth sounds (the `sawsynth`'s attack and decay), up to the
+  next note from the same chain
+
+It shows what Glicol actually plays, so it is a quick way to see what `choose` is doing. A
+`seq` that only steers something (a sequence of cutoffs, say) is not shown as notes. The
+roll is also a page of its own, and the **Piano roll motion** setting chooses smooth scrolling
+or whole steps.
+
+### 11. When something goes wrong
+
+* **Code Glicol refuses** (a typo, a node it does not know, a `~reference` to a chain that is
+  not there): nothing changes and the music plays on. The line is marked in red and the
+  reason is under the code in plain words, with a guess where a node name looks misspelt
+  (`sawsinth`: did you mean `sawsynth`?).
+* **Code that would make Glicol itself fail** is refused the same way, because it is tried on
+  a second copy first. Glicol 0.13.5 fails on `pan` with a number, so use `pan ~p` with
+  `~p: sig 0.5`.
+* **A note far out of range** makes Glicol give samples that are not numbers. They are played
+  as silence, and the log counts them.
+* **A chain taken out of the code** stops at the next bar, as Glicol does it.
+* `Alt+l` opens the session log in the right-hand pane: errors, what Glicol refused and what
+  susynth-glicol did, with the time.
+
+### 12. Save, record and export
+
+* `^S` saves the set (a `.glicol` file); `^O` loads one. The Sets page lists them.
+* `^R` starts and stops recording what you hear to a 24-bit WAV; the Recordings page lists
+  them.
+* `Alt+x` exports a MIDI file. The set plays silently in a second copy of Glicol, so the
+  music keeps playing.
+* Without the editor: `susynth-glicol render -seconds 60 set.glicol` writes a WAV, `-stems`
+  also writes one for each chain (`set.bass.wav`, …), lined up with the mix and adding up to
+  it, and `susynth-glicol midi -seconds 60 set.glicol` writes a MIDI file: one track a chain,
+  drums on channel 10. `render -raw` gives Glicol's own sound, before the mixer.
+
+### 13. Perform a set list
+
+On Sets, choose a set and press `a` to add it to the set list. On Perform, reorder with `[`
+/ `]` and press `Enter` to go live with a set. During a show, `Alt+n` and `Alt+p` move to the
+next and previous set.
+
+To blend from one set into the next, mix it in instead: `i` on Perform, or `Alt+i` for the
+next set in the list.
+
+1. The new set starts beside the one playing, with every chain muted. That one becomes the
+   **old set**: its tracks are named `old/…` and keep their faders, mutes and filters.
+   Glicol has one set of names, so the old set's chains are renamed inside the engine; both
+   sets can have a `bass`.
+2. Bring the new chains in one at a time with `Alt+u` and a track number.
+3. Lower or filter the old chains as you like, or press `Alt+o` to fade the whole old set out
+   over 2 bars. It stops when the fade ends.
+
+## Mix
+
+### Mix while you play
+
+From the editor, without leaving the code:
+
+* `Alt+u`, then a track number, mutes or unmutes it.
+* `Alt+k`, then a number, silences that track (take its chain out of the code to end it).
+* `Alt+s`, then a number, solos a track; `Alt+s` then `0` clears solo.
+* With the cursor in a chain, `Alt+-` and `Alt+=` lower or raise its level, and `Alt+,` and
+  `Alt+.` close and open a low-pass filter on it (`Alt+<` / `Alt+>` in big steps), like the
+  filter knob on a DJ mixer.
+
+### Choose a track from the Tracks pane
+
+Press `Alt+c` and the Tracks pane takes the keys. `↑` `↓` choose a track, `←` `→` move its
+level, `0` puts it back at 100%, `u` mutes, `s` solos, `,` `.` close and open its filter, `k`
+silences it and `Enter` puts the editor's cursor on its chain. `Esc` gives the keys back.
+`^G`, `^P` and `^R` still work.
+
+### Change what the right-hand pane shows
+
+Press `Alt+r`, then:
+
+| | |
+|---|---|
+| `1` | Tracks |
+| `2` | the piano roll |
+| `3` | the Mixer |
+| `4` | the log |
+| `5` | Sounds |
+| `6` | Plug-ins |
+| `0` | nothing: the code alone, the whole width |
+
+`Alt+r` then `+` or `-` steps through them. The choice is kept between runs (it is also the
+**Play page** row in Settings). The Help page lists them too, in its Layout pane.
+
+Tracks, the piano roll, the Mixer and the log each have four layouts, and which one shows
+depends only on the room the tool has, so a tool looks the same beside the code, on its own
+page and in a window of its own.
+
+### The Mixer page
+
+A channel strip for every chain that is heard, then the master. Each strip has its fader, a
+meter beside it (green, amber from -12 dB, red from -3 dB), mute, solo, its filter, its
+effect plug-ins and what plays it.
+
+* `←` `→` choose a strip, `↑` `↓` move its fader, `u` mutes, `s` solos, `,` `.` close and open
+  its filter, `0` puts the fader back at 100%, and `l` ties a knob on your MIDI controller to
+  it ([MIDI learn](#midi-out-and-midi-learn)).
+* The **master** is last: its fader is Volume and its meter the output, and it says how many
+  decibels the limiter is holding the mix down by. `Tab` moves to the master's controls:
+  Drive into the limiter, a high-pass and low-pass for the whole mix, mono, swapped channels
+  and the limiter switch.
+* On a smaller screen the desk slims, and below that each strip becomes a row.
+
+The limiter looks 1.5 ms ahead and turns the level down smoothly before a loud moment, so loud
+mixes do not distort.
+
+### Write your moves as code
+
+`Alt+w` writes the moves you made by hand at the end of the set, as comments that make them
+again: a track's level, filter and mute, the master's controls and plug-in controls, from the
+keys, the Mixer or a learnt MIDI knob. A control that was swept is written as one glide:
+
+```
+// 4 live moves, written with Alt+w: they play again from the bar this runs on
+// move 1 level drums 0.75
+// move 2.5 filter bass 1200 over 1
+// move 4 mute keys on
+// move 6 set "Surge XT" "Cutoff" 0.4 over 1
+```
+
+The number after `move` is the beat, counted from the bar the set starts on; `over` is a
+glide in beats. The moves play when the set first starts, or when they are new or changed:
+running the code again for another reason leaves your faders where they are. Being comments,
+they are ignored by Glicol on glicol.org.
+
+### Delay compensation
+
+An effect plug-in that looks ahead or filters without smearing phase gives its sound out
+late, by an amount it reports. susynth-glicol holds the other chains back by the same amount,
+so a chain through such an effect stays in time with the rest, and the piano roll, the bar
+counter and MIDI and OSC out move with it. Nothing is held back while no effect is late.
+
+## Use more than one monitor
+
+Tracks, the piano roll, the Mixer and the log can each have a window of their own, to put on
+another monitor. Press `Alt+v`, then `1` Tracks, `2` the piano roll, `3` the Mixer or `4` the
+log, and it opens in a new window of your terminal. Each window shows the susynth-glicol you
+are playing, at its own size, and takes that page's keys: in Tracks `↑` `↓` choose a track,
+`u` mutes and so on; `^P`, `^G` and `^R` work from any window. Typing code, saving and quitting
+stay in the main window. `q` closes a window; if susynth-glicol stops, its windows wait and
+join it again when it starts.
+
+Inside tmux, or kitty or WezTerm with their remote control on, the window can open **beside
+this one** instead, in a new pane. **Viewer terminal** in Settings chooses the terminal: left
+empty, susynth-glicol uses the one it runs in if it knows how (kitty, WezTerm, Ghostty,
+Alacritty, foot, Konsole, GNOME Terminal; Terminal and iTerm on a Mac), or the first of those
+installed. Where none can be opened (over ssh, say), it tells you the command to run:
+
+```
+susynth-glicol view mixer        # or tracks, roll, log
+susynth-glicol view mixer -to 4120   # the susynth-glicol with that process number
+```
+
+A window joins through a socket only you can open, in a folder of susynth-glicol's own.
+
+## Plug-ins and instruments
+
+### Play instrument plug-ins
+
+CLAP and VST3 instruments on this computer play a chain's notes (CLAP on Linux and macOS,
+VST3 on Linux). Glicol's language has no word for a plug-in, so the set says it in a comment,
+as it says its tempo, and the code still runs on glicol.org:
+
+```
+// lead plays Surge XT
+// lead plays Surge XT preset Warm Pad      (one of its presets; part of a name will do)
+// set "Surge XT" "Filter 1 Cutoff" 0.4     (a control, by the name the plug-in gives it)
+lead: seq 60 _ 64 67 >> sawsynth 0.01 0.4 >> mul 0.3
+```
+
+The plug-in plays the chain's notes in place of Glicol's synth, and the synth after the
+`seq` still says how long each note is held: its attack and decay (`0.01 0.4` here). Until the
+plug-in has loaded, or if it will not load, Glicol's own sound plays. The chain's level,
+filter, mute and stem are the plug-in's sound's.
+
+A preset or a control is set when the code first names it or changes its value: running the
+code again keeps what you turned by hand since.
+
+`susynth-glicol plugins` lists the plug-ins found (CLAP in `~/.clap`, `/usr/lib/clap` and
+`CLAP_PATH`; VST3 in `~/.vst3`, `/usr/lib/vst3` and `VST3_PATH`; and any folder added under
+**Plug-ins** in Settings), and `susynth-glicol plugins "Surge XT"` lists one's controls with
+their ranges, then its presets.
+
+### The Plug-ins page
+
+The plug-ins the set plays, the chains that play each one and how it is doing (`ready`,
+`loading…`, `couldn't load: Glicol's own sound plays instead`), then every instrument and
+effect installed.
+
+* **Add one to your music:** `Enter` on an installed plug-in asks which chain should use it,
+  and writes the comment above that chain (an instrument's in place of one it played before),
+  or starts a chain of its own. The Play page then has the cursor on that chain; `^Z` takes it
+  back.
+* `→` opens its controls, `p` plays a note, `i` puts an example chain at the end of your set,
+  `r` looks for plug-ins again, `x` starts one afresh and `l` loads its preset again.
+* `w` opens a plug-in in a window of its own (`susynth-glicol view plugin:NAME`).
+
+### A plug-in's controls
+
+A plug-in's page lays out its controls from what the plug-in says of itself: a **Play strip**
+of up to eight that matter most, **groups** that fold (the plug-in's own, or made from the
+controls' names), and **grids** for parts that repeat (an equaliser's bands, an FM synth's
+operators). A slider shows its value in the plug-in's own words (`2.1 kHz`, `-12 dB`).
+
+* `←` `→` move a control; `Enter` on a slider asks for a value in its units (or `50%`).
+* `f` makes it a favourite (kept with the set), `h` puts it in the Play strip for every set.
+* `i` puts its `// set` line in your set, and `l` ties a MIDI knob to it.
+* `/` searches the controls; `s` swaps to the presets, where `p` loads one and plays a note.
+
+**Saved with the set.** When the set is saved, every plug-in's own state is written beside it
+(`song.glicol` gets `song.plugins.json`) and given back when the set is opened or rendered, so
+a sound shaped by hand comes back.
+
+### Effect plug-ins
+
+```
+// drums through Dragonfly Hall Reverb
+// drums through LSP Compressor Stereo      (more lines: more effects, in order)
+drums: seq 60 _ 60 _ >> sp \drum_snare_hard
+```
+
+The chain's sound, whatever plays it (Glicol, a plug-in or an SFZ instrument), goes through
+each effect in order. While an effect is loading, or if it is missing or late, the sound goes
+by unchanged. An effect that gives its sound out late is
+[compensated](#delay-compensation).
+
+### SFZ instruments without a plug-in
+
+```
+// keys plays sfz piano                  (one installed with susynth-glicol instruments)
+// pad plays sfz ~/sounds/strings.sfz    (or any SFZ file)
+keys: seq 48 _ 55 _ 60 _ 64 _ >> sawsynth 0.01 0.5 >> mul 0.5
+```
+
+A player built into susynth-glicol plays the chain's notes on the instrument's samples.
+`susynth-glicol instruments` lists free instruments that were tried with it (a grand piano, a
+Rhodes, a double bass plucked and bowed, a drum kit), each with its licence, and
+`susynth-glicol instruments install piano` fetches one (`all` fetches every one).
+
+The player reads which sample plays for which keys and velocities, tuning, level and pan,
+round robins and random alternatives, loops, `#include` and `#define`, and the envelope's
+attack and release. It does not do filters, LFOs, pitch envelopes, release samples, pedal
+samples or key switches: loading an instrument says how many of its samples are mapped and
+how many left out. Each sample file is read the first time its note plays; live, that note's
+first playing may be missed while the file is read (a render waits).
+
+### How plug-ins run
+
+Each plug-in runs in a helper program of its own (`susynth-glicol-plughost`), so one that
+crashes cannot stop susynth-glicol: it is started again with its settings and joins back in.
+A chain's notes reach it on their exact sample, live and in `susynth-glicol render`.
+
+## Play with others
+
+### Link
+
+Turn on **Link** in Settings and susynth-glicol keeps time with Ableton Live, Bitwig, Sonic
+Pi, phone apps and anything else on your network that speaks Link: one tempo for everyone,
+and bar lines that fall together. The first run waits for the session's next bar line, so you
+come in with the others. While Link is on, the session's tempo is the tempo, and a `// bpm`
+comment is not used; **Tempo** in Settings changes it for everyone. **Link bar length** is the
+bar you share, and **Link offset** moves you a few milliseconds earlier or later.
+`susynth-glicol link` prints the peers, tempo and beat it sees.
+
+susynth-glicol's Link is its own implementation of the protocol, written in Go and tested
+against Ableton's (their LinkHut example).
+
+### MIDI out and MIDI learn
+
+* **MIDI out:** every note Glicol's `seq`s play goes to the MIDI device chosen in Settings
+  as it is heard, one channel a track and drums on channel 10, so a hardware synth or a DAW
+  can play along. **MIDI clock** sends clock, start and stop. Turn the **Internal synth** off
+  for the MIDI output (and SuperDirt) alone.
+* **MIDI learn:** point at a strip on the Mixer (or the master), or at a plug-in's control,
+  press `l` and move a knob on your controller. From then on that knob moves it. `L` forgets
+  one, and **MIDI learn** in Settings forgets them all.
+
+### Live audio input
+
+Turn on **Audio input** in Settings, and `~input` in the code plays the system's default
+input, through Glicol:
+
+```
+mic: ~input >> lpf 1200.0 1.0 >> plate 0.3 >> mul 0.8
+```
+
+How late the input is heard depends on the **Audio** output; Settings shows the figure. With
+the usual outputs it is about 150 ms. The **lowlatency** output (Linux, PulseAudio or
+PipeWire) keeps a smaller buffer, set in **Low-latency buffer** (40 ms unless changed):
+smaller is heard sooner and asks more of the machine.
+
+### OSC
+
+* With **OSC in** on (Settings), another program can set numbers in the code while it plays,
+  with Glicol's own kind of message:
+
+  ```
+  /glicol/amp 0.2          the first number of ~amp (with ~amp: sig 0.5, the level it gives)
+  /glicol/f/1/0 900        number 0 of node 1 of ~f (both counted from 0): lpf's cutoff
+  /glicol ~f 1 0 900       the same
+  ```
+
+  The number lasts until the code sets that node again. A message for a chain or node that is
+  not there is said in the log.
+* **OSC → SuperDirt** in Settings sends every note to SuperCollider's SuperDirt as well.
+
+## Glicol here
+
+susynth-glicol runs Glicol 0.13.5's own engine, so code from glicol.org plays as it does
+there, with these differences:
+
+* **Tempo** is a comment: `// bpm 140`. Glicol's own way of setting it is not used.
+* **Comments that mean something here**, all ignored by Glicol itself: `// bpm`, the plug-in
+  and instrument lines (`plays`, `through`, `set`) and `// move`.
+* **Samples** are Sonic Pi's, by their names (`sp \bd_haus`), and your banks, not glicol.org's
+  own set.
+* **Refused rather than failing:** code that would make the engine fail is refused before it
+  is heard (`pan` with a number, in 0.13.5), and samples that are not numbers are played as
+  silence.
+* **0.13.5, not Glicol's newest code:** its `seq` plays every step, where the main branch at
+  the time of writing plays only the first.
+
+The Help page has the language in short: chains, `~references`, `seq` and its steps, `speed`,
+the oscillators, filters, effects and levels, with an example of each.
+
+## Keys
+
+| key | action |
+|---|---|
+| `Alt+Enter` or `^E` | run the code: Glicol takes it all and changes the chains that differ |
+| `^G` | stop; the next run starts from the top of the bar |
+| `^P` | stop, or run the code again |
+| `^R` | record a WAV · `^S` / `^O` save / load a set (`.glicol`) |
+| `Shift` + arrows | select text (also with Home, End, PgUp, PgDn) · `^A` selects everything |
+| `^C` / `^X` / `^V` | copy / cut / paste the selection (with nothing selected: the whole line) |
+| `^Z` / `^Y` | undo / redo · `^K` deletes the current line |
+| `Alt+u` then a number | mute / unmute that track |
+| `Alt+k` then a number | silence that track |
+| `Alt+s` then a number | solo that track (`0` clears solo) |
+| `Alt+c` | the right-hand pane takes the keys; `Esc` gives them back |
+| `Alt+-` / `Alt+=` | level of the chain the cursor is in |
+| `Alt+,` / `Alt+.` | close / open a filter on the chain the cursor is in (`Alt+<` / `Alt+>`: big steps) |
+| `Ctrl+↑` / `Ctrl+↓` | nudge the number under the cursor (`Shift` for 10×). Or `Alt+↑` / `Alt+↓` |
+| `Alt+r` `0`–`6` | the right-hand pane: Tracks, piano roll, Mixer, log, Sounds, Plug-ins, or none |
+| `Alt+v` `1`–`4` | Tracks, the piano roll, the Mixer or the log in a new window |
+| `Alt+l` | the session log in the right-hand pane; `Alt+↑` / `Alt+↓` scroll |
+| `Alt+x` | export a MIDI file (the music keeps playing) |
+| `Alt+w` | write the live moves at the end of the set, as `// move` comments |
+| `Alt+i` / `Alt+o` | mix in the next set (it starts muted) / fade out the old set |
+| `Alt+n` / `Alt+p` | next / previous set in the set list |
+| `Alt+t` / `Alt+a` | next theme / next audio output |
+| `Alt+m` | the pages pop-up (`m` away from the editor) |
+| `Alt+f` / `Alt+b` | next / previous page · `Esc` alone goes back to Play |
+| `^Q` | quit (asks first if there are unsaved changes) |
+
+**Alt shortcuts:** hold `Alt` and press the key. On a Mac, set `Option` to act as Meta
+(Terminal: Settings → Profiles → Keyboard → "Use Option as Meta key"; iTerm: Profiles → Keys →
+Left Option key → Esc+). They work over SSH and inside tmux.
+
+**Themes:** Settings › Theme steps through susynth-glicol's own three (default-dark, large
+for a projector, contrast for a washed-out one) and the themes every pmin program has.
+
+The frame is banded: each pane's heading is a band with its name on blue, the row the cursor
+is on is marked with `▸` rather than shaded, and pop-ups are small banded pages with their
+keys along the bottom. Every key, for every page, pane and pop-up, is on the Help page.
+
+## Reference
+
+### Where things are kept
+
+| What | Linux / macOS default | Change with |
+|---|---|---|
+| Sets, recordings, samples, instruments | `~/.local/share/susynth-glicol/` | `SUSYNTH_GLICOL_DATA` |
+| Settings, set list, learnt MIDI knobs | `~/.config/susynth-glicol/` (macOS: `~/Library/Application Support/susynth-glicol/`) | `SUSYNTH_GLICOL_CONFIG` |
+| Glicol's engine, compiled | `~/.cache/susynth-glicol/` (macOS: `~/Library/Caches/susynth-glicol/`) | `SUSYNTH_GLICOL_CACHE` |
+| A set's plug-in sounds | beside the set: `song.glicol` has `song.plugins.json` | |
+
+Deleting the cache is safe: the engine is compiled again on the next launch.
+`SUSYNTH_GLICOL_PLUGIN_PATH_ONLY=1` looks for plug-ins only in `CLAP_PATH` and `VST3_PATH`.
+
+### Build
+
+Needs Go 1.25+. Dependencies are vendored, so it builds offline. `make build` builds
+`susynth-glicol` and `susynth-glicol-plughost`; a release ships both, and `susynth-glicol
+install` puts both on the PATH, with the manual page (`cmd/susynth-glicol/susynth-glicol.1`,
+built into the program). A test keeps the page in step with the program's usage.
+
+```
+make dist     # archives for linux amd64/arm64, macOS amd64/arm64, windows amd64, with SHA256SUMS
+make test     # vet + tests
+```
+
+**Glicol's engine** is the Rust crate in `glicol/`, around Glicol 0.13.5. The `glicol`
+workflow tests it, builds it for WebAssembly and commits the result as
+`internal/glicolvm/glicol.wasm.gz` (with `glicol.wasm.src`, which says what it was built from,
+so it is rebuilt only when its source changes). Building the program needs no Rust.
+
+**Checking a change to the engine.** Two tools run the crate natively:
+
+```
 cd glicol
-cargo run --release --example bench -- set.glicol    # Glicol's own speed; beside
-                                                     # susynth-glicol bench, the sandbox's cost
-cargo run --example events -- set.glicol 8 then.glicol  # every note and chain change the
-                                                     # host is told (then.glicol: given halfway)
+cargo run --release --example bench -- set.glicol        # Glicol's own speed
+cargo run --example events -- set.glicol 8 then.glicol   # every note and chain change the host is told
 ```
 
-The sets in `glicol/testdata/events` are kept with what `events` says of them, and `cargo
-test` compares: a change to the shim, or a newer Glicol, that changes what the host is told
+Beside `susynth-glicol bench`, which times the same in WebAssembly, the native `bench` says
+what the sandbox costs (about 2.4 times, on one set: 4.1% of real time against 9.9%). The
+sets in `glicol/testdata/events` are kept with what `events` says of them, and `cargo test`
+compares, so a change to the crate or a newer Glicol that changes what the program is told
 shows as a difference (`UPDATE_EVENTS=1 cargo test` keeps the new).
 
-## Built with pmin
+### Libraries
 
-susynth-glicol is a program built with [pmin](https://github.com/CurtisD4q/pmin) (tier
-`example` in `pmin.json`), on min-base, min-contracts, min-kit, min-media, min-sys and
-min-tools, vendored like the rest.
+* [Glicol](https://github.com/chaosprint/glicol) 0.13.5 (MIT): the language and its engine.
+* [wazero](https://github.com/tetratelabs/wazero) v1.11 (Apache-2.0): runs the engine.
+* [oto](https://github.com/ebitengine/oto) v3.5.1 for audio output, with purego,
+  jfreymuth/pulse and x/sys.
+* pmin's libraries: [min-kit](https://github.com/CurtisD4q/min-kit) runs the terminal and
+  draws everything around the panes, as it does for pmin's other programs; min-base,
+  min-contracts, min-media, min-sys and min-tools under it. susynth-glicol is one of the
+  programs built with [pmin](https://github.com/CurtisD4q/pmin) (tier `example` in
+  `pmin.json`). They are private repositories, vendored like the rest, so the build works
+  offline.
+
+### Real-time priority (Linux)
+
+The thread that makes the sound asks Linux to run it ahead of ordinary programs. Settings ›
+**Real-time priority** says whether it was given, and Enter gives the command for this copy:
+
+```sh
+sudo setcap cap_sys_nice+ep "$(command -v susynth-glicol)"
+```
+
+or put your user in a group allowed it (many audio setups use `audio`, with
+`@audio - rtprio 95` in `/etc/security/limits.d/audio.conf`). Without it susynth-glicol plays
+at ordinary priority. `susynth-glicol soak set.glicol` plays a set as the editor does and
+reports how safely: render time against the time it had, and dropouts with their causes.
+
+### Verification status
+
+Verified in a sandbox, by tests that run Glicol's real engine:
+* notes, chains and refusals, against the kept events;
+* the piano roll, MIDI export and notes to MIDI and OSC;
+* live input through `~input`, and OSC messages setting numbers;
+* mixing a set in with chains of the same name;
+* live moves written and played back;
+* SFZ instruments;
+* plug-ins, with the real helper and the repository's test CLAP plug-ins: a chain's notes
+  through an instrument, a chain through an effect, and delay compensation to the sample;
+* rendered levels (no clipping) and the editor's pages and layouts at many sizes.
+
+**Not verified:** a real sound card, macOS and Windows, real MIDI devices, SuperDirt,
+commercial plug-ins and the downloadable SFZ instruments (none could be fetched in the
+sandbox), and listening.
+
+### Known gaps
+
+* **From susynth-sonicpi, not here:** send buses, sidechain and songs in sections, which are
+  words of its language; Glicol mixes its own chains (`mix ~a ~b`) instead.
+* **MIDI in** is for MIDI learn only: Glicol has nothing that waits for a cue.
+* **Plug-ins:** CLAP on Linux and macOS, VST3 on Linux, and no plug-in windows: a plug-in is
+  driven from comments and its page. An instrument is held for its synth's attack and decay,
+  with no velocity from Glicol (notes play at 0.8).
+* **The SFZ player** leaves out filters, LFOs, pitch envelopes, release and pedal samples and
+  key switches. Live, a sample's first note may be missed while its file is read.
+* **Link** shares tempo, beat and the first bar; IPv4 networks only.
 
 ## Licence
 
