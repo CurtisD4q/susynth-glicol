@@ -265,6 +265,16 @@ func (a *App) syncSel(s *mint.Screen) {
 		if sel.Cells != nil {
 			a.ps.sel = sel.Index
 		}
+	case pagePlugins:
+		if a.ps.plug != "" && !a.ps.presets {
+			return // a plug-in's controls keep their own cursor
+		}
+		if sel.Cells != nil && len(sel.Headers) > 0 {
+			// which list the cursor is in: → opens a plug-in of the set's,
+			// Enter puts an installed one on a chain, p plays a preset
+			a.ps.sel = sel.Index
+			a.ps.table = map[string]string{"Plug-in": "plugset", "Name": "pluginst", "Preset": "plugpreset"}[sel.Headers[0]]
+		}
 	case pageSettings:
 		if n, ok := strings.CutPrefix(sel.ID, "set:"); ok {
 			if i, err := strconv.Atoi(n); err == nil {

@@ -133,7 +133,7 @@ func (a *App) screen(p page) *mint.Screen {
 		s.TopInfo = func() string {
 			n := len(a.eng.Snapshot().Tracks)
 			if n == 0 {
-				return "the loops that are playing, a row each"
+				return "the chains that are playing, a row each"
 			}
 			return fmt.Sprintf("%d playing · ↑↓ choose · ←→ level · u s , . k · Enter: its code", n)
 		}

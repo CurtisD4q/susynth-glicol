@@ -645,7 +645,7 @@ func (a *App) altKey(k key) {
 		a.say("mute: track number (Enter confirms)", false)
 	case k.r == 'k':
 		a.awaiting, a.awaitBuf = "stop", ""
-		a.say("stop: track number, or Enter for the loop under the cursor", false)
+		a.say("stop: track number, or Enter for the chain under the cursor", false)
 	case k.r == 's':
 		a.awaiting = "solo"
 		a.say("solo: press a track number (0 clears)", false)
@@ -721,7 +721,7 @@ func (a *App) ctrlKey(r rune) {
 		a.linkTransport(false)
 		a.seq.Stop(true)
 		a.marks = map[int]bool{}
-		a.say("stopped every loop (^E or ^P to start again)", false)
+		a.say("stopped every chain (^E or ^P to start again)", false)
 	case 'p':
 		if a.seq.Running() || a.eng.Playing() {
 			a.linkTransport(false)

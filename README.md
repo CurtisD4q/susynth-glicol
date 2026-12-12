@@ -28,6 +28,8 @@ bass: seq 36 _ _36 _ 39 _ _34 _ >> sawsynth 0.01 0.2
 lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15 >> mul 0.12 >> plate 0.2
 ```
 
+![susynth-glicol playing a set of six chains: the code on the left, and on the right each chain's track with its meter, what it last played and the bar's steps](screenshots/play.png)
+
 ## Contents
 
 * [How it works](#how-it-works)
@@ -72,6 +74,12 @@ lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15 >> mul 0.12 >> plate 0.2
   and OSC, as in susynth-sonicpi.
 * **Plug-ins** run in a helper program, `susynth-glicol-plughost`, one per plug-in, so one
   that crashes cannot take susynth-glicol down.
+
+If the engine has not been compiled yet (the cache was deleted, say), the editor is ready at
+once all the same: you can write while the bottom band says Glicol is starting, and it plays
+as soon as it can.
+
+![With Glicol's engine still to be compiled, the editor is ready at once and the bottom band says Glicol is starting](screenshots/coldstart.png)
 
 ## Install
 
@@ -248,6 +256,8 @@ Control), press `Alt+↑` / `Alt+↓` instead.
 * What you copy also goes to the system clipboard in terminals that support it (kitty,
   WezTerm, iTerm2, Alacritty, foot, Windows Terminal and others).
 
+![The bass chain and its ~cut selected with Shift and the arrows, while the set plays](screenshots/select.png)
+
 ### 6. More chains, and chains that feed others
 
 Every chain with a plain name is heard, and is a track. A chain whose name starts with `~` is
@@ -293,6 +303,8 @@ sequences, synths, drums, effects, mixing, samples), then the sample banks, SFZ 
 and plug-ins. Groups fold open and shut with `←` / `→`. Each has a line on what it does;
 `Enter` or `i` puts its example at the end of your set. `Esc` returns to the editor.
 
+![The Sounds page: Glicol's nodes in groups, each with what it does and an example to put in your set](screenshots/sounds.png)
+
 ### 9. Play samples
 
 `sp` plays a sample on each step of the `seq` before it:
@@ -331,6 +343,8 @@ It shows what Glicol actually plays, so it is a quick way to see what `choose` i
 roll is also a page of its own, and the **Piano roll motion** setting chooses smooth scrolling
 or whole steps.
 
+![The piano roll beside the code: the melody, keys and bass on a pitch grid, the hats, kick and snare in lanes of their own](screenshots/pianoroll.png)
+
 ### 11. When something goes wrong
 
 * **Code Glicol refuses** (a typo, a node it does not know, a `~reference` to a chain that is
@@ -345,6 +359,8 @@ or whole steps.
 * **A chain taken out of the code** stops at the next bar, as Glicol does it.
 * `Alt+l` opens the session log in the right-hand pane: errors, what Glicol refused and what
   susynth-glicol did, with the time.
+
+![A typo on line 8 is marked in red with Glicol's reason under the code, and the set plays on as it was](screenshots/error.png)
 
 ### 12. Save, record and export
 
@@ -375,6 +391,8 @@ next set in the list.
 3. Lower or filter the old chains as you like, or press `Alt+o` to fade the whole old set out
    over 2 bars. It stops when the fade ends.
 
+![night-swim mixed in beside harbour-lights: the old set's tracks are marked as such, and the new drums and clap have been brought in while its pad and bass wait, muted](screenshots/mixin.png)
+
 ## Mix
 
 ### Mix while you play
@@ -394,6 +412,8 @@ Press `Alt+c` and the Tracks pane takes the keys. `↑` `↓` choose a track, `�
 level, `0` puts it back at 100%, `u` mutes, `s` solos, `,` `.` close and open its filter, `k`
 silences it and `Enter` puts the editor's cursor on its chain. `Esc` gives the keys back.
 `^G`, `^P` and `^R` still work.
+
+![The Tracks pane with the bass chosen and turned down to 85%, and the snare muted: each track with its meter, M and S, what it last played and the bar's steps](screenshots/tracks.png)
 
 ### Change what the right-hand pane shows
 
@@ -434,6 +454,8 @@ effect plug-ins and what plays it.
 The limiter looks 1.5 ms ahead and turns the level down smoothly before a loud moment, so loud
 mixes do not distort.
 
+![The Mixer: a strip for each chain, with what it last played, its effects, fader and meter, then the master and its controls](screenshots/mixer.png)
+
 ### Write your moves as code
 
 `Alt+w` writes the moves you made by hand at the end of the set, as comments that make them
@@ -452,6 +474,8 @@ The number after `move` is the beat, counted from the bar the set starts on; `ov
 glide in beats. The moves play when the set first starts, or when they are new or changed:
 running the code again for another reason leaves your faders where they are. Being comments,
 they are ignored by Glicol on glicol.org.
+
+![Alt+w after a few moves: the drums pulled down and up again, the bass's filter swept down, the keys muted; a quick sweep is written as one glide](screenshots/moves.png)
 
 ### Delay compensation
 
@@ -472,11 +496,16 @@ are playing, at its own size, and takes that page's keys: in Tracks `↑` `↓` 
 stay in the main window. `q` closes a window; if susynth-glicol stops, its windows wait and
 join it again when it starts.
 
+![Alt+v then 0: just the code on one screen, and the piano roll in a window of its own on the other](screenshots/monitors.png)
+
+![The Mixer in a window of its own](screenshots/viewer-mixer.png)
+
 Inside tmux, or kitty or WezTerm with their remote control on, the window can open **beside
 this one** instead, in a new pane. **Viewer terminal** in Settings chooses the terminal: left
 empty, susynth-glicol uses the one it runs in if it knows how (kitty, WezTerm, Ghostty,
 Alacritty, foot, Konsole, GNOME Terminal; Terminal and iTerm on a Mac), or the first of those
 installed. Where none can be opened (over ssh, say), it tells you the command to run:
+
 
 ```
 susynth-glicol view mixer        # or tracks, roll, log
@@ -484,6 +513,8 @@ susynth-glicol view mixer -to 4120   # the susynth-glicol with that process numb
 ```
 
 A window joins through a socket only you can open, in a folder of susynth-glicol's own.
+
+![The editor and Tracks on the left, the Mixer in a tmux pane beside them](screenshots/beside.png)
 
 ## Plug-ins and instruments
 
@@ -508,6 +539,8 @@ filter, mute and stem are the plug-in's sound's.
 A preset or a control is set when the code first names it or changes its value: running the
 code again keeps what you turned by hand since.
 
+![A set played through plug-ins: ◆ beside bass and pluck names the plug-in each plays (Nekobi, Kars), the piano plays an SFZ piano, and the comments at the top put the piano, drums and snare through an equaliser, a compressor and a hall reverb](screenshots/play-plugins.png)
+
 `susynth-glicol plugins` lists the plug-ins found (CLAP in `~/.clap`, `/usr/lib/clap` and
 `CLAP_PATH`; VST3 in `~/.vst3`, `/usr/lib/vst3` and `VST3_PATH`; and any folder added under
 **Plug-ins** in Settings), and `susynth-glicol plugins "Surge XT"` lists one's controls with
@@ -515,7 +548,7 @@ their ranges, then its presets.
 
 ### The Plug-ins page
 
-The plug-ins the set plays, the chains that play each one and how it is doing (`ready`,
+The plug-ins the set plays, the chains that play each one or go through it, and how it is doing (`ready`,
 `loading…`, `couldn't load: Glicol's own sound plays instead`), then every instrument and
 effect installed.
 
@@ -526,6 +559,10 @@ effect installed.
 * `→` opens its controls, `p` plays a note, `i` puts an example chain at the end of your set,
   `r` looks for plug-ins again, `x` starts one afresh and `l` loads its preset again.
 * `w` opens a plug-in in a window of its own (`susynth-glicol view plugin:NAME`).
+
+![The Plug-ins page: the plug-ins the set uses, the chains on each and how each is doing, then everything installed with its type and maker](screenshots/plugins.png)
+
+![Nekobi in a window of its own: the chain that plays it with its meter, then its controls](screenshots/plugin-window.png)
 
 ### A plug-in's controls
 
@@ -539,6 +576,13 @@ operators). A slider shows its value in the plug-in's own words (`2.1 kHz`, `-12
 * `i` puts its `// set` line in your set, and `l` ties a MIDI knob to it.
 * `/` searches the controls; `s` swaps to the presets, where `p` loads one and plays a note.
 
+![A compressor's controls: threshold, ratio, attack, release, make-up gain and knee in the Play strip, the rest in groups made from their names](screenshots/plugin-controls.png)
+
+| | |
+|---|---|
+| ![An 8-band equaliser: its bands as a grid, a column a band](screenshots/plugin-eq.png) **An equaliser:** the bands are a grid. | ![Nekobi, a small synth: its eight controls in a list, the waveform as a choice](screenshots/plugin-synth.png) **A small synth:** a few controls need no groups. |
+| ![Dragonfly Hall Reverb: its eighteen controls as sliders, each value in its own units](screenshots/plugin-reverb.png) **A reverb:** every control a slider, in the plug-in's order. | |
+
 **Saved with the set.** When the set is saved, every plug-in's own state is written beside it
 (`song.glicol` gets `song.plugins.json`) and given back when the set is opened or rendered, so
 a sound shaped by hand comes back.
@@ -547,7 +591,7 @@ a sound shaped by hand comes back.
 
 ```
 // drums through Dragonfly Hall Reverb
-// drums through LSP Compressor Stereo      (more lines: more effects, in order)
+// drums through Compressor Stereo          (more lines: more effects, in order)
 drums: seq 60 _ 60 _ >> sp \drum_snare_hard
 ```
 
@@ -568,6 +612,8 @@ A player built into susynth-glicol plays the chain's notes on the instrument's s
 `susynth-glicol instruments` lists free instruments that were tried with it (a grand piano, a
 Rhodes, a double bass plucked and bowed, a drum kit), each with its licence, and
 `susynth-glicol instruments install piano` fetches one (`all` fetches every one).
+
+![susynth-glicol instruments: five free instruments with their sizes and licences; the piano and Rhodes are installed](screenshots/instruments.png)
 
 The player reads which sample plays for which keys and velocities, tuning, level and pan,
 round robins and random alternatives, loops, `#include` and `#define`, and the envelope's
@@ -596,6 +642,8 @@ bar you share, and **Link offset** moves you a few milliseconds earlier or later
 
 susynth-glicol's Link is its own implementation of the protocol, written in Go and tested
 against Ableton's (their LinkHut example).
+
+![Settings: the sound, the tempo and Link, when a change is heard, OSC and MIDI, plug-ins and samples, each changed with the arrows](screenshots/settings.png)
 
 ### MIDI out and MIDI learn
 
@@ -654,6 +702,8 @@ there, with these differences:
 
 The Help page has the language in short: chains, `~references`, `seq` and its steps, `speed`,
 the oscillators, filters, effects and levels, with an example of each.
+
+![The Help page: every key, by page, beside the Layout pane that puts a tool beside the code or in a window of its own](screenshots/help.png)
 
 ## Keys
 
@@ -782,9 +832,14 @@ Verified in a sandbox, by tests that run Glicol's real engine:
   through an instrument, a chain through an effect, and delay compensation to the sample;
 * rendered levels (no clipping) and the editor's pages and layouts at many sizes.
 
+The screenshots were taken from the program running in a terminal, with free CLAP plug-ins
+from Ubuntu's packages (Dragonfly Reverb, LSP, DISTRHO's Nekobi and Kars) loaded and playing,
+the piano and Rhodes downloaded with `susynth-glicol instruments install`, and viewer windows
+and a tmux pane joined to it. The sound went nowhere (`-sink none`), so they show what was
+played, not what was heard.
+
 **Not verified:** a real sound card, macOS and Windows, real MIDI devices, SuperDirt,
-commercial plug-ins and the downloadable SFZ instruments (none could be fetched in the
-sandbox), and listening.
+VST3 and commercial plug-ins, the bass and drum instruments, and listening.
 
 ### Known gaps
 

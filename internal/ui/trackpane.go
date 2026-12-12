@@ -57,7 +57,7 @@ func (a *App) chooseTracks() {
 	a.side = sideTracks
 	v := a.eng.Snapshot()
 	if len(v.Tracks) == 0 {
-		a.say("nothing playing to choose: ^E runs the loop under the cursor", false)
+		a.say("nothing playing to choose: Alt+Enter runs the set", false)
 		return
 	}
 	// start on the loop the cursor is in, else where we were

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/susynth/susynth-glicol/internal/journal"
@@ -49,7 +50,7 @@ func MovesCode(j *journal.Journal, after uint64, bpm float64) (string, uint64) {
 		if over <= 0 {
 			return ""
 		}
-		return " over " + trim(over)
+		return " over " + beats(over)
 	}
 	last := after
 	for _, target := range j.Targets() {
@@ -67,6 +68,9 @@ func MovesCode(j *journal.Journal, after uint64, bpm float64) (string, uint64) {
 				})
 			case kind == "track" && c.Op == "filter":
 				add(target+"/filter", c, c.Args[0], func(v string, over float64) string {
+					if hz, err := strconv.ParseFloat(v, 64); err == nil && hz >= 100 {
+						v = strconv.Itoa(int(math.Round(hz))) // a whole hertz is close enough
+					}
 					return "filter " + name + " " + v + glide(over)
 				})
 			case kind == "track" && c.Op == "mute":
@@ -147,7 +151,7 @@ func MovesCode(j *journal.Journal, after uint64, bpm float64) (string, uint64) {
 	}
 	b.WriteString(", written with Alt+w: they play again from the bar this runs on\n")
 	for _, l := range lines {
-		fmt.Fprintf(&b, "// move %s %s\n", trim(l.beat-bar), l.text)
+		fmt.Fprintf(&b, "// move %s %s\n", beats(l.beat-bar), l.text)
 	}
 	_ = bpm // the moves are in beats: they keep their place at another tempo
 	return b.String(), last
@@ -156,6 +160,16 @@ func MovesCode(j *journal.Journal, after uint64, bpm float64) (string, uint64) {
 // sweepGap is how close together, in beats, moves of one control must be
 // to count as one sweep of it.
 const sweepGap = 0.5
+
+// beats is a number of beats as a move is written: to a hundredth of a
+// beat, finer than a hand can place one.
+func beats(f float64) string {
+	s := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", f), "0"), ".")
+	if s == "" || s == "-0" {
+		return "0"
+	}
+	return s
+}
 
 func trim(f float64) string {
 	s := fmt.Sprintf("%.3f", f)

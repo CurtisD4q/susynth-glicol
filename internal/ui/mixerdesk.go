@@ -137,7 +137,7 @@ func (a *App) paintDesk(p *mint.Paint, lay mixLay, v engine.View) {
 		x += stripW
 	}
 	if n == 0 && room > 0 {
-		text(scaleW, top+rows/2, room, "no loops are playing: ^P on the Play page starts the set", th.Muted)
+		text(scaleW, top+rows/2, room, "no chains are playing: ^P on the Play page starts the set", th.Muted)
 	}
 	if left := a.ps.top; left > 0 && fit > 0 {
 		text(0, 0, scaleW, fmt.Sprintf("‹%d", left), th.Muted)

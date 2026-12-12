@@ -60,7 +60,7 @@ func (a *App) drawDetails(f *frame, x, y, w, h int) {
 	switch a.page {
 	case pageSets:
 		if a.ps.sel >= len(a.ps.sets) {
-			line("the set under the cursor shows here: its loops and code", th.Muted)
+			line("the set under the cursor shows here: its chains and code", th.Muted)
 			return
 		}
 		s := a.ps.sets[a.ps.sel]
