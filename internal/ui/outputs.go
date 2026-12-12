@@ -133,7 +133,7 @@ func (a *App) applyPlugins() {
 }
 
 // applyLink joins or leaves the Link session to match the settings. While
-// joined, susynth's tempo and bar lines are the session's (see
+// joined, susynth-glicol's tempo and bar lines are the session's (see
 // live.Seq.SetLink), and code that says use_bpm :link plays in time with
 // the other programs in it.
 func (a *App) applyLink() {
@@ -175,7 +175,7 @@ func (a *App) applyLinkTiming() {
 	}
 }
 
-// linkTransport tells the Link session that susynth has started or
+// linkTransport tells the Link session that susynth-glicol has started or
 // stopped, when start and stop are shared.
 func (a *App) linkTransport(playing bool) {
 	if a.lnk == nil || !a.cfg.LinkStart || a.lnkPlaying == playing {

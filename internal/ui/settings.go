@@ -283,7 +283,7 @@ func (a *App) changeSetting(i, d int, enter bool) {
 			if on, _, _ := a.eng.Realtime(); on {
 				a.say("real-time priority is on: nothing to fix", false)
 			} else {
-				a.say("to allow it: "+realtimeFix()+" — then start susynth again", false)
+				a.say("to allow it: "+realtimeFix()+" — then start susynth-glicol again", false)
 			}
 		}
 		return
@@ -558,10 +558,10 @@ func (a *App) realtimeValue() string {
 	return "off"
 }
 
-// realtimeFix is the command that lets this susynth ask for real-time
+// realtimeFix is the command that lets this susynth-glicol ask for real-time
 // priority: the README's "Real-time priority".
 func realtimeFix() string {
-	path := `"$(command -v susynth)"`
+	path := `"$(command -v susynth-glicol)"`
 	if p, err := os.Executable(); err == nil {
 		if r, err := filepath.EvalSymlinks(p); err == nil {
 			p = r

@@ -22,11 +22,11 @@ type Session interface {
 const linkTolerance = 0.0007
 
 // SetLink has the sequencer follow a Link session (nil: stop following).
-// quantum is a bar's length in beats: susynth's bar lines fall where the
+// quantum is a bar's length in beats: susynth-glicol's bar lines fall where the
 // session's do, and the first run starts on one.
 //
 // Following means the engine's beat grid is the session's: its tempo, and
-// its beats less a whole number of bars (so susynth still counts its own
+// its beats less a whole number of bars (so susynth-glicol still counts its own
 // bars from 1). Code that keeps to the grid (use_bpm :link) is then in time
 // with every peer; code with a tempo of its own (use_bpm 120) is not, as in
 // Sonic Pi.
@@ -39,8 +39,8 @@ func (s *Seq) SetLink(l Session, quantum float64) {
 	s.mu.Unlock()
 }
 
-// SetLinkOffset moves susynth against the Link session by d: positive when
-// susynth is heard late beside the other programs (its sound takes longer
+// SetLinkOffset moves susynth-glicol against the Link session by d: positive when
+// susynth-glicol is heard late beside the other programs (its sound takes longer
 // to reach the speakers than it knows), negative when it is early.
 func (s *Seq) SetLinkOffset(d time.Duration) {
 	s.mu.Lock()
@@ -133,7 +133,7 @@ func (s *Seq) follow() {
 	d := want - g.BeatAt(now)
 	if math.Abs(d) >= q/2 {
 		// the session's beat jumped (another session was joined): keep
-		// susynth's own bar count as near as it was, and the bar lines true
+		// susynth-glicol's own bar count as near as it was, and the bar lines true
 		off += math.Round(d/q) * q
 		want = l.BeatAt(wall) - off
 		d = want - g.BeatAt(now)

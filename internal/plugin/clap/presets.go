@@ -175,7 +175,7 @@ func (l *Lib) presets() []libPreset {
 		fac := (*cDiscoveryFactory)(cptr(f))
 		var pin runtime.Pinner
 		defer pin.Unpin()
-		ix := &cIndexer{ver: hostVersion, name: cbytes(&pin, "susynth"), vendor: cbytes(&pin, "susynth"),
+		ix := &cIndexer{ver: hostVersion, name: cbytes(&pin, "susynth-glicol"), vendor: cbytes(&pin, "susynth-glicol"),
 			url: cbytes(&pin, "https://github.com/CurtisD4q/susynth"), version: cbytes(&pin, "1"),
 			declareFiletype: cbFiletype, declareLocation: cbLocation, declareSoundpack: cbTrue2, getExtension: cbNil2}
 		pin.Pin(ix)

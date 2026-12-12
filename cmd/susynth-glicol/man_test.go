@@ -22,7 +22,7 @@ func TestManPageHasEveryCommandAndFlag(t *testing.T) {
 			t.Errorf("the man page has no flag %s", m[1])
 		}
 	}
-	for _, f := range []string{"--system", "--prefix", "SUSYNTH_CACHE", "// bpm"} {
+	for _, f := range []string{"--system", "--prefix", "SUSYNTH_GLICOL_CACHE", "// bpm"} {
 		if !strings.Contains(man, f) {
 			t.Errorf("the man page does not mention %s", f)
 		}

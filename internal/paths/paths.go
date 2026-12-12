@@ -1,4 +1,4 @@
-// Package paths finds susynth's config and data folders and expands
+// Package paths finds susynth-glicol's config and data folders and expands
 // "~" and "$VAR" in user-supplied paths.
 package paths
 
@@ -22,7 +22,7 @@ func Expand(p string) string {
 
 // ConfigDir is where config.json lives (created on demand).
 func ConfigDir() string {
-	if d := os.Getenv("SUSYNTH_CONFIG"); d != "" {
+	if d := os.Getenv("SUSYNTH_GLICOL_CONFIG"); d != "" {
 		return Expand(d)
 	}
 	base, err := os.UserConfigDir()
@@ -34,7 +34,7 @@ func ConfigDir() string {
 
 // DataDir is where sets and recordings live.
 func DataDir() string {
-	if d := os.Getenv("SUSYNTH_DATA"); d != "" {
+	if d := os.Getenv("SUSYNTH_GLICOL_DATA"); d != "" {
 		return Expand(d)
 	}
 	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
@@ -62,7 +62,7 @@ func SetlistFile() string { return filepath.Join(ConfigDir(), "setlist.txt") }
 
 // CacheDir holds Ruby compiled to machine code, so later starts are quick.
 func CacheDir() string {
-	if d := os.Getenv("SUSYNTH_CACHE"); d != "" {
+	if d := os.Getenv("SUSYNTH_GLICOL_CACHE"); d != "" {
 		return Expand(d)
 	}
 	base, err := os.UserCacheDir()

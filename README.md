@@ -1,7 +1,7 @@
 # susynth-glicol
 
 A terminal instrument for live-coding music in **[Glicol](https://glicol.org)**. It is
-[susynth](https://github.com/CurtisD4q/susynth) with the Ruby sandbox taken out and
+[susynth-sonicpi](https://github.com/CurtisD4q/susynth-sonicpi) (once susynth) with the Ruby sandbox taken out and
 Glicol's own engine put in: Glicol, written in Rust, compiled to WebAssembly and run by
 [wazero](https://github.com/tetratelabs/wazero) inside one standalone Go binary.
 
@@ -20,7 +20,7 @@ same notes can go to a MIDI output and to SuperDirt as they play; `~input` bring
 audio into the code; and OSC messages (`/glicol/amp 0.2`) move numbers in the code as
 it plays. CLAP and VST3 plug-ins play a chain's notes or take its sound, named in a
 comment: `// lead plays Surge XT`, `// lead through Valhalla Room`. They run in a helper
-program, `susynth-plughost`, so one that crashes cannot take the music down. Free sampled
+program, `susynth-glicol-plughost`, so one that crashes cannot take the music down. Free sampled
 instruments play on the built-in player with no plug-in: `susynth-glicol instruments install
 piano`, then `// keys plays sfz piano`. The Perform page keeps a set list for a show: go
 live with the next set, or mix it in beside the one playing and fade the old one out.
@@ -67,11 +67,12 @@ You can also install by hand, which works on a machine with no internet:
 
 `susynth-glicol version` says which release you have. `susynth-glicol uninstall` removes the program and its manual page, and keeps your sets, recordings, samples and settings.
 
-susynth-glicol installs beside susynth without touching it: its own name, folders and settings.
+susynth-glicol installs beside susynth-sonicpi without touching it: its own name, helper,
+folders, settings and environment variables (`SUSYNTH_GLICOL_*`).
 
 ## Plan
 
-1. **Scaffold** (done): susynth's code, renamed, building and tested.
+1. **Scaffold** (done): susynth's code (now susynth-sonicpi), renamed, building and tested.
 2. **Glicol in WebAssembly, offline** (done): a small Rust shim around Glicol's engine, embedded
    as `glicol.wasm.gz`; `susynth-glicol render song.glicol -o out.wav`.
 3. **Live playback** (done): each Glicol chain is a track in the mixer; a change lands on
@@ -82,7 +83,7 @@ susynth-glicol installs beside susynth without touching it: its own name, folder
    first run starts on a Link session's bar line.
 6. **Release** (done) and the pmin catalogue entry.
 
-Then what susynth has and the first release did not, now done too:
+Then what susynth-sonicpi has and the first release did not, now done too:
 
 1. **Notes out of Glicol**: every note a `seq` plays, read from Glicol's engine; the piano
    roll, and `susynth-glicol midi`.

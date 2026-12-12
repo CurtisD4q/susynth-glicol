@@ -89,9 +89,9 @@ unless it says otherwise in a comment: // bpm 140
 `
 
 func main() {
-	// `susynth install` puts this program on the PATH; `susynth uninstall`
+	// `susynth-glicol install` puts this program on the PATH; `susynth-glicol uninstall`
 	// takes it off again.
-	if ok, code := selfinstall.Handle(selfinstall.Program{Name: "susynth-glicol", Helpers: []string{"susynth-plughost"}, Man: manPage}, os.Args[1:], os.Stdout, os.Stderr); ok {
+	if ok, code := selfinstall.Handle(selfinstall.Program{Name: "susynth-glicol", Helpers: []string{"susynth-glicol-plughost"}, Man: manPage}, os.Args[1:], os.Stdout, os.Stderr); ok {
 		if code == 0 {
 			warmAfterInstall(os.Args[1:])
 		}
@@ -186,7 +186,7 @@ func printNotes(path string, ns []live.Note) (errs int) {
 				fmt.Fprintf(os.Stderr, "%s: %s\n", path, n.Text)
 			}
 		case "log":
-			if n.Warn { // the render scripts count these: what susynth could not play
+			if n.Warn { // the render scripts count these: what susynth-glicol could not play
 				fmt.Fprintln(os.Stderr, "warning: "+n.Text)
 			} else {
 				fmt.Fprintln(os.Stderr, n.Text)
@@ -448,16 +448,16 @@ func samplePacks(args []string) int {
 				fmt.Printf("         note: %s\n", p.Note)
 			}
 		}
-		fmt.Println("install one with: susynth samples install NAME")
+		fmt.Println("install one with: susynth-glicol samples install NAME")
 		return 0
 	case "install":
 		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: susynth samples install NAME   (see: susynth samples packs)")
+			fmt.Fprintln(os.Stderr, "usage: susynth-glicol samples install NAME   (see: susynth-glicol samples packs)")
 			return 2
 		}
 		p, ok := packs.Find(args[1])
 		if !ok {
-			fmt.Fprintf(os.Stderr, "no pack called %q (see: susynth samples packs)\n", args[1])
+			fmt.Fprintf(os.Stderr, "no pack called %q (see: susynth-glicol samples packs)\n", args[1])
 			return 2
 		}
 		fmt.Printf("%s: %s\nlicence: %s\n", p.Title, p.About, p.Licence)
@@ -476,15 +476,15 @@ func samplePacks(args []string) int {
 		if res.Skipped > 0 {
 			fmt.Printf(" (%d files over 32 MB skipped)", res.Skipped)
 		}
-		fmt.Printf("\nlicence and credits: %s\nsee the banks with: susynth samples\n", res.Licence)
+		fmt.Printf("\nlicence and credits: %s\nsee the banks with: susynth-glicol samples\n", res.Licence)
 		return 0
 	}
-	fmt.Fprintf(os.Stderr, "unknown samples command %q (try: susynth samples packs)\n", args[0])
+	fmt.Fprintf(os.Stderr, "unknown samples command %q (try: susynth-glicol samples packs)\n", args[0])
 	return 2
 }
 
 // linkWatch joins the Link session on the network and prints what it sees,
-// to check that susynth and another Link program can find each other.
+// to check that susynth-glicol and another Link program can find each other.
 func linkWatch(args []string) int {
 	fs := flag.NewFlagSet("link", flag.ExitOnError)
 	bpm := fs.Float64("bpm", 0, "set the session's tempo once a peer is found")
@@ -517,12 +517,12 @@ func linkWatch(args []string) int {
 	return 0
 }
 
-// view is `susynth view PAGE`: one page of a running susynth, in this
+// view is `susynth-glicol view PAGE`: one page of a running susynth-glicol, in this
 // terminal.
 func view(args []string) int {
 	fs := flag.NewFlagSet("view", flag.ExitOnError)
-	to := fs.Int("to", 0, "the process number of the susynth to join (default: the newest)")
-	socket := fs.String("socket", "", "the socket of the susynth to join (Alt+v gives it)")
+	to := fs.Int("to", 0, "the process number of the susynth-glicol to join (default: the newest)")
+	socket := fs.String("socket", "", "the socket of the susynth-glicol to join (Alt+v gives it)")
 	fs.Usage = func() { fmt.Print(usage) }
 	page := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -533,11 +533,11 @@ func view(args []string) int {
 		page = fs.Arg(0)
 	}
 	if page == "" {
-		fmt.Fprintln(os.Stderr, "susynth view: which page? tracks, roll, mixer or log")
+		fmt.Fprintln(os.Stderr, "susynth-glicol view: which page? tracks, roll, mixer or log")
 		return 2
 	}
 	if err := runView(page, *to, *socket); err != nil {
-		fmt.Fprintln(os.Stderr, "susynth view:", err)
+		fmt.Fprintln(os.Stderr, "susynth-glicol view:", err)
 		return 1
 	}
 	return 0

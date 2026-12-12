@@ -1,4 +1,4 @@
-// Package osc sends susynth events to SuperDirt (or anything that speaks
+// Package osc sends susynth-glicol events to SuperDirt (or anything that speaks
 // Tidal's /dirt/play) as timestamped OSC bundles over UDP.
 package osc
 
@@ -62,7 +62,7 @@ func Bundle(at time.Time, msgs ...[]byte) []byte {
 	return b
 }
 
-// superSynth maps susynth tone voices to SuperDirt synth names.
+// superSynth maps susynth-glicol tone voices to SuperDirt synth names.
 var superSynth = map[string]string{
 	"sine": "superhammond", "tri": "superhammond", "organ": "superhammond",
 	"saw": "supersaw", "supersaw": "supersaw", "square": "supersquare",

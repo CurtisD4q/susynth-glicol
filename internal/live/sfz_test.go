@@ -56,7 +56,7 @@ func TestAChainPlaysAnSFZInstrument(t *testing.T) {
 
 // A name that is not installed says how to install it.
 func TestAnSFZThatIsNotThere(t *testing.T) {
-	t.Setenv("SUSYNTH_DATA", t.TempDir()) // nothing installed
+	t.Setenv("SUSYNTH_GLICOL_DATA", t.TempDir()) // nothing installed
 	_, notes, _ := render(t, "// keys plays sfz piano\nkeys: seq 60 >> sawsynth 0.01 0.1 >> mul 0.3\n", 0.5)
 	for _, n := range notes {
 		if n.Warn && strings.Contains(n.Text, "instruments install piano") {

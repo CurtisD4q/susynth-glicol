@@ -15,7 +15,7 @@ import (
 )
 
 // testSynth builds testdata/testsynth.c, a tiny CLAP instrument, with the
-// system's C compiler (only the test needs one; susynth does not).
+// system's C compiler (only the test needs one; susynth-glicol does not).
 func testSynth(t *testing.T) string { return buildPlugin(t, "testsynth") }
 
 // buildPlugin builds testdata/<name>.c into <name>.clap.

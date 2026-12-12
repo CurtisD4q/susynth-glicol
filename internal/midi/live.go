@@ -11,7 +11,7 @@ import (
 )
 
 // Devices lists raw MIDI device nodes found on this machine (Linux ALSA
-// rawmidi, OSS). Without cgo there is no sequencer API, so susynth writes MIDI
+// rawmidi, OSS). Without cgo there is no sequencer API, so susynth-glicol writes MIDI
 // bytes straight to the device file.
 func Devices() []string {
 	var out []string

@@ -49,7 +49,7 @@ const (
 	OnBar = "bar" // Glicol's own way: at the next bar line, so a new seq is in step with the others
 	OnNow = "now" // with the next block, a few milliseconds on
 
-	// OnBeat and OnPass were susynth's; Glicol has no such moments, and
+	// OnBeat and OnPass were susynth-glicol's; Glicol has no such moments, and
 	// they mean OnNow.
 	OnBeat = "beat"
 	OnPass = "pass"
