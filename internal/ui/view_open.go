@@ -176,10 +176,11 @@ func (a *App) viewTerm(cmd []string, title string) (openTerm, bool) {
 }
 
 // chooseView is Alt+v: the next key, a number, is the page to open in a
-// window of its own (1 Tracks, 2 the Mixer, 3 the log).
+// window of its own (1 Tracks, 2 the piano roll, 3 the Mixer, 4 the log),
+// or 0 for the code alone in this one, with the tools in windows.
 func (a *App) chooseView() {
 	a.awaiting, a.awaitBuf = "view", ""
-	a.say("new window: "+viewChoices()+" · Esc cancels", false)
+	a.say("new window: "+viewChoices()+" · 0 just the code here · Esc cancels", false)
 }
 
 // viewChoices is "1 Tracks · 2 Piano roll · …", the numbers Alt+v takes.
@@ -198,9 +199,17 @@ func viewChoices() string {
 // window (Alt held or not); anything else lets it go.
 func (a *App) viewKey(k key) {
 	a.awaiting, a.awaitBuf = "", ""
+	if k.kind == kRune && k.r == '0' {
+		// the tools are in windows of their own: this one keeps the code
+		if a.page != pagePlay {
+			a.gotoPage(pagePlay)
+		}
+		a.setCodeOnly(true)
+		return
+	}
 	if k.kind != kRune || k.r < '1' || int(k.r-'1') >= len(viewPages) {
 		if k.kind != kEsc {
-			a.say("no window opened: Alt+v then "+viewChoices(), false)
+			a.say("no window opened: Alt+v then "+viewChoices()+" · 0 just the code here", false)
 		}
 		return
 	}
