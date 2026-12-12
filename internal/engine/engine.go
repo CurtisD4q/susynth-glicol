@@ -231,9 +231,16 @@ type Engine struct {
 	chainPlugs map[string]ChainPlug // by chain: the plug-ins it plays and goes through (chains.go)
 	chainPre   map[string][]float32 // by chain: its sound with them, this block
 	chainBuf   map[string][]float32 // by chain: the buffers chainPre uses, kept
-	chainHold  map[string]*pdcDelay // by chain: its sound held back to meet the latest chain
-	chainLate  int                  // frames the chains are held back by, for the latest effect on one
-	sfzOut     map[string][]float32 // by chain: this block's SFZ samples, before its effects
+	// built-in effects and ducks on chains, buses, and the sound of the
+	// chains some effect listens to (chainfx.go)
+	chainFX   map[string][]*fxState
+	buses     map[string]*bus
+	busOrder  []string
+	chainKeys map[string][]float32
+	keysAt    map[string]int64
+	chainHold map[string]*pdcDelay // by chain: its sound held back to meet the latest chain
+	chainLate int                  // frames the chains are held back by, for the latest effect on one
+	sfzOut    map[string][]float32 // by chain: this block's SFZ samples, before its effects
 
 	only   string          // when set, only this track is heard
 	played []string        // tracks that have played a sound, in order
@@ -875,7 +882,6 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 	in := e.inBlock[:2*n] // taken with the chains (renderInto)
 	chainNames, chainBufs := e.blockChains, e.blockBufs
 	solo := e.anySolo()
-	type gainRamp struct{ from, to float32 }
 	gains := map[int]gainRamp{auditionTrack: {1, 1}}
 	metered := map[int][]float32{} // each track's own sound, to measure
 	filtered := map[int]*track{}
@@ -982,6 +988,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		}
 	}
 	e.voices = live
+	e.clearBuses(n)
 	taken := e.chainsThroughPlugins(chainNames, chainBufs, e.sfzOut, n)
 	for _, p := range e.plugParts {
 		if e.plugins == nil {
@@ -1048,6 +1055,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 				kb.buf[i] += out[i] * scale * kb.level
 			}
 		}
+		e.sendToBuses(t, e.chainPlugs[name].Sends, out, scale, n, solo)
 		for i := 0; i < n; i++ {
 			g := gr.to
 			if gr.from != gr.to {
@@ -1063,6 +1071,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 			}
 		}
 	}
+	e.runBuses(mix, n, gains, metered, filtered)
 	for _, t := range e.tracks {
 		if mb := metered[t.id]; mb != nil {
 			t.meter.block(mb, n)
@@ -1225,7 +1234,25 @@ func (e *Engine) Snapshot() View {
 				tv.FX = append(tv.FX, name)
 			}
 		}
-		for _, name := range e.chainPlugs[t.name].Effects {
+		cp := e.chainPlugs[t.name]
+		names := cp.Effects
+		if len(cp.FX) > 0 {
+			names = nil
+			for _, f := range cp.FX {
+				switch {
+				case f.Plugin != "":
+					names = append(names, f.Plugin)
+				case f.Duck != nil:
+					names = append(names, "ducks under "+f.Key)
+				default:
+					names = append(names, f.FX)
+				}
+			}
+		}
+		for _, s := range cp.Sends {
+			names = append(names, "→ "+s.Bus)
+		}
+		for _, name := range names {
 			if !slices.Contains(tv.FX, name) {
 				tv.FX = append(tv.FX, name)
 			}

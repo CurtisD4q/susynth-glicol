@@ -29,9 +29,17 @@ type PlugUse struct {
 	Chain  string
 	Effect bool   // through: an effect; plays: an instrument
 	SFZ    bool   // plays sfz NAME: an SFZ instrument, on the built-in player
-	Name   string // the plug-in
+	Name   string // the plug-in, or the built-in effect
 	Preset string
 	Line   int // from 1
+	// Builtin is through one of the built-in effects (IsFX), with its
+	// options; Bad is a word of them that is not an option and a number.
+	Builtin bool
+	Opts    map[string]float64
+	Bad     string
+	// Key is the chain an effect listens to in place of its own input
+	// (sidechain CHAIN).
+	Key string
 }
 
 // Plugs are the plug-ins the code names, in the order of their lines.
@@ -43,6 +51,15 @@ func Plugs(code string) []PlugUse {
 			continue
 		}
 		u := PlugUse{Chain: m[1], Effect: m[2] == "through", Name: m[3], Line: i + 1}
+		if f := strings.Fields(u.Name); u.Effect && IsFX(f[0]) {
+			u.Builtin, u.Name = true, f[0]
+			u.Opts, u.Key, u.Bad = FXOpts(strings.Join(f[1:], " "))
+			out = append(out, u)
+			continue
+		}
+		if u.Effect {
+			u.Name, u.Key = splitKey(u.Name)
+		}
 		if rest, ok := strings.CutPrefix(u.Name, "sfz "); ok && !u.Effect {
 			u.SFZ, u.Name = true, strings.TrimSpace(rest)
 		} else if name, preset, ok := strings.Cut(u.Name, " preset "); ok {

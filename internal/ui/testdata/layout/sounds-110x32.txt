@@ -1,7 +1,7 @@
   sounds  Glicol's nodes · Enter or i inserts the example · ←→ fold a group
   ▾ Oscillators                                                                                             █
     sin                  a sine wave; its number is the pitch in Hz, or a ~chain                    i insert█
-    saw                  a sawtooth wave, bright and buzzy                                          i insert█
+    saw                  a sawtooth wave, bright and buzzy                                          i insert│
     squ                  a square wave, hollow                                                      i insert│
     tri                  a triangle wave, soft                                                      i insert│
     noise                white noise; its number is the seed                                        i insert│

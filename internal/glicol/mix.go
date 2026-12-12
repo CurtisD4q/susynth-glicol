@@ -30,6 +30,10 @@ func MixOut(code, beside string) string {
 	for _, c := range Chains(beside) {
 		taken[c.Name] = true
 	}
+	besideBuses := map[string]bool{}
+	for _, b := range Buses(beside) {
+		besideBuses[b.Name] = true
+	}
 	letters := map[string]string{} // ~a: the letter it plays as
 	free := 'a'
 	rename := func(name string) string {
@@ -57,13 +61,31 @@ func MixOut(code, beside string) string {
 		switch {
 		case bpmLine.MatchString(line), moveLine.MatchString(line):
 			continue
-		case plugLine.MatchString(line):
-			m := plugLine.FindStringSubmatchIndex(line)
+		case busLine.MatchString(line):
+			b := busLine.FindStringSubmatch(line)
+			if besideBuses[b[1]] {
+				continue // the new set's bus of that name is the one
+			}
+			out = append(out, renameKey(line, names, rename))
+			continue
+		case plugLine.MatchString(line), sendLine.MatchString(line), duckLine.MatchString(line):
+			re := plugLine
+			if sendLine.MatchString(line) {
+				re = sendLine
+			} else if duckLine.MatchString(line) {
+				re = duckLine
+			}
+			m := re.FindStringSubmatchIndex(line)
 			name := line[m[2]:m[3]]
 			if names[strings.TrimPrefix(name, "~")] {
 				line = line[:m[2]] + rename(name) + line[m[3]:]
 			}
-			out = append(out, line)
+			if re == duckLine {
+				if k := duckLine.FindStringSubmatchIndex(line); k != nil && names[line[k[4]:k[5]]] {
+					line = line[:k[4]] + rename(line[k[4]:k[5]]) + line[k[5]:]
+				}
+			}
+			out = append(out, renameKey(line, names, rename))
 			continue
 		case strings.HasPrefix(strings.TrimSpace(line), "//"):
 			out = append(out, line)
@@ -85,4 +107,16 @@ func MixOut(code, beside string) string {
 		out = append(out, body+comment)
 	}
 	return strings.Join(out, "\n")
+}
+
+var keyWord = regexp.MustCompile(`\bsidechain\s+([a-z][a-z0-9_]*)`)
+
+// renameKey renames the chain a comment's effect listens to (sidechain
+// CHAIN), when it is one of the set's.
+func renameKey(line string, names map[string]bool, rename func(string) string) string {
+	m := keyWord.FindStringSubmatchIndex(line)
+	if m == nil || !names[line[m[2]:m[3]]] {
+		return line
+	}
+	return line[:m[2]] + rename(line[m[2]:m[3]]) + line[m[3]:]
 }

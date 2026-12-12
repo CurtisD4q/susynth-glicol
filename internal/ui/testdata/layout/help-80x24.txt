@@ -1,6 +1,6 @@
   keys  ↑↓ PgUp PgDn scroll · Tab: Layout          layout  ● Tracks is shown
    PAGES                                       █ │   BESIDE THE CODE
-   m                      the pages            █ │     Tracks        ● Alt+r…
+   m                      the pages              │     Tracks        ● Alt+r…
    pop-up, in the middle of the screen: ↑↓       │     Piano roll     Alt+r 2
    choose, Enter open, m or Esc close            │     Mixer          Alt+r 3
    In the editor on Play, m types the            │     Log            Alt+r 4

@@ -352,7 +352,7 @@ func renderTo(e *engine.Engine, in, code, out string, secs float64) (errs int, e
 	if err != nil {
 		return 0, err
 	}
-	closePlugins := openPlugins(e, paths.Expand(in), len(glicol.Plugs(code)) > 0)
+	closePlugins := openPlugins(e, paths.Expand(in), glicol.UsesPlugins(code))
 	ns, err := live.Render(e, paths.CacheDir(), code, secs, w.Write)
 	closePlugins()
 	errs = printNotes(in, ns)

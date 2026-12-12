@@ -4,7 +4,7 @@
     saw                  a sawtooth wave, bright and buzzy                                                                                            i insert█
     squ                  a square wave, hollow                                                                                                        i insert█
     tri                  a triangle wave, soft                                                                                                        i insert█
-    noise                white noise; its number is the seed                                                                                          i insert█
+    noise                white noise; its number is the seed                                                                                          i insert│
     imp                  a click, this many times a second                                                                                            i insert│
                                                                                                                                                               │
   ▾ Sequences                                                                                                                                                 │
@@ -37,7 +37,7 @@
     sig                  a steady number, as a chain                                                                                                  i insert│
     mix                  adds ~chains together                                                                                                        i insert│
                                                                                                                                                               │
-  ▾ Samples                                                                                                                                                   │
+  ▾ Built-in effects                                                                                                                                          │
 
   the sound itself: a wave at a pitch in Hz
   Enter or ←→ opens and folds this group

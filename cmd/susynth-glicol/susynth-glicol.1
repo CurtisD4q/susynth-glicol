@@ -268,6 +268,33 @@ with
 Glicol 0.13.5 fails on
 .B pan
 with a number, so that is refused.
+.SH EFFECTS, BUSES AND DUCKING
+Sonic Pi's effects are built in, and comments put chains through them and make
+buses:
+.TP
+.B "// keys through reverb room 0.8 mix 0.5"
+The chain's sound goes through a built-in effect, with its options as words and
+numbers (times in beats). The Sounds page lists the effects.
+.TP
+.B "// bus space reverb room 0.9"
+A bus: an effect chains share, on a track of its own.
+.B "// bus hall through NAME"
+puts a bus on an effect plug-in.
+.TP
+.B "// keys sends 0.4 to space"
+40% of the chain's sound, after its own effects and as its fader leaves it,
+also goes to the bus.
+.TP
+.B "// pad ducks under kick 0.7 release 0.3"
+The chain is turned down, by 70% at most, each time the other plays, and comes
+back up over 0.3 seconds.
+.TP
+.B "sidechain kick"
+After a compressor (built in, a bus's, or a CLAP plug-in with a sidechain
+input): the effect listens to the chain named in place of its own input.
+.PP
+.B check
+says what these comments get wrong; live, the log says it and the rest plays.
 .SH PLUG-INS
 CLAP and VST3 plug-ins are named in comments, as the tempo is:
 .TP

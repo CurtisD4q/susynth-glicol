@@ -253,8 +253,13 @@ type ChainPlug struct {
 	Instrument string
 	// SFZ, when set, is an instrument the built-in player plays the
 	// chain's notes on (// keys plays sfz piano), in place of a plug-in.
-	SFZ     *synth.SFZ
+	SFZ *synth.SFZ
+	// Effects are the effect plug-ins it goes through (by name); FX is
+	// every effect, plug-in or built-in, in order (chainfx.go).
 	Effects []string
+	FX      []ChainFX
+	// Sends are the shares of its sound it sends to buses.
+	Sends []ChainSend
 	// Velocity is how hard the instrument's notes are played, 0..1.
 	Velocity float64
 }
@@ -347,16 +352,28 @@ func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, sfz map[
 	if latest != e.chainLate {
 		e.chainLate = latest
 	}
-	if len(e.chainPlugs) == 0 && latest == 0 {
+	keys := e.chainKeyNames()
+	if len(e.chainPlugs) == 0 && latest == 0 && len(keys) == 0 {
 		return nil
 	}
 	if e.chainPre == nil {
 		e.chainPre, e.chainBuf, e.chainHold = map[string][]float32{}, map[string][]float32{}, map[string]*pdcDelay{}
 	}
+	if e.keysAt == nil {
+		e.keysAt = map[string]int64{}
+	}
 	taken := map[string]bool{}
+	// each chain's own sound first (Glicol's, or its instrument's), so an
+	// effect can listen to any of them; then its effects
+	type through struct {
+		name string
+		buf  []float32
+	}
+	var run []through
 	for c, name := range names {
 		cp, plays := e.chainPlugs[name]
-		if (!plays && latest == 0) || len(bufs[c]) < 2*n {
+		process := plays || latest > 0
+		if (!process && !keys[name]) || len(bufs[c]) < 2*n {
 			continue
 		}
 		buf := e.chainBuf[name]
@@ -382,11 +399,16 @@ func (e *Engine) chainsThroughPlugins(names []string, bufs [][]float32, sfz map[
 				buf[i] = bufs[c][i] * chainScale
 			}
 		}
-		if fx != nil {
-			for _, f := range cp.Effects {
-				fx.Process(f, buf, nil) // not ready, or late: the sound goes by unchanged
-			}
+		if keys[name] {
+			e.keepKey(name, buf)
 		}
+		if process {
+			run = append(run, through{name, buf})
+		}
+	}
+	for _, r := range run {
+		name, buf := r.name, r.buf
+		e.runChainFX(name, e.chainPlugs[name], buf, fx)
 		// held back to meet the latest chain (a change starts from silence)
 		h := e.chainHold[name]
 		if h == nil {

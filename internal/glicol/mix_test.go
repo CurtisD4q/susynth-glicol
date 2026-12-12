@@ -30,3 +30,14 @@ func TestMixOutKeepsSeqLetters(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// The old set's buses, sends and ducks follow its chains' new names; a bus
+// the new set also makes is the new set's.
+func TestMixOutMixing(t *testing.T) {
+	old := "// bus space reverb\n// bus hall reverb room 1\n// pad sends 0.3 to space\n// pad ducks under kick 0.5\n// pad through compressor sidechain kick\nkick: seq 60 >> bd 0.1\npad: saw 110"
+	got := MixOut(old, "// bus space echo\nlead: saw 220")
+	want := "// bus hall reverb room 1\n// " + OldPrefix + "pad sends 0.3 to space\n// " + OldPrefix + "pad ducks under " + OldPrefix + "kick 0.5\n// " + OldPrefix + "pad through compressor sidechain " + OldPrefix + "kick\n" + OldPrefix + "kick: seq 60 >> bd 0.1\n" + OldPrefix + "pad: saw 110"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

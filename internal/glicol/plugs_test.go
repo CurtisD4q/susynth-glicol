@@ -1,6 +1,9 @@
 package glicol
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestPlugs(t *testing.T) {
 	code := "// bpm 100\n// lead plays Surge XT\n  //  pad plays Vital preset Warm Pad  \n// lead through Dragonfly Room Reverb\n" +
@@ -18,7 +21,7 @@ func TestPlugs(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Errorf("%d: got %+v, want %+v", i, got[i], want[i])
 		}
 	}
@@ -43,7 +46,7 @@ func TestPlugSets(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if !reflect.DeepEqual(got[i], want[i]) {
 			t.Errorf("%d: got %+v, want %+v", i, got[i], want[i])
 		}
 	}

@@ -35,7 +35,7 @@ lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15 >> mul 0.12 >> plate 0.2
 * [How it works](#how-it-works)
 * [Install](#install): [prerequisites](#prerequisites), [build from source](#build-from-source), [quick start](#quick-start)
 * [Guide: play live](#guide-play-live): from your first chain to performing a set list
-* [Mix](#mix): choosing tracks, the Mixer, live moves as code, delay compensation
+* [Mix](#mix): choosing tracks, the Mixer, live moves as code, built-in effects, send buses, sidechain and ducking, delay compensation
 * [Use more than one monitor](#use-more-than-one-monitor): Tracks, the piano roll, the Mixer or the log in windows of their own
 * [Plug-ins and instruments](#plug-ins-and-instruments): CLAP and VST3 instruments and effects, presets, SFZ instruments
 * [Play with others](#play-with-others): Link, MIDI out and MIDI learn, live audio input, OSC
@@ -484,6 +484,72 @@ running the code again for another reason leaves your faders where they are. Bei
 they are ignored by Glicol on glicol.org.
 
 ![Alt+w after a few moves: the drums pulled down and up again, the bass's filter swept down, the keys muted; a quick sweep is written as one glide](screenshots/moves.png)
+
+### Built-in effects
+
+Sonic Pi's effects are built in, and a comment puts a chain through one, as it does a
+plug-in. Its options follow as words and numbers, with Sonic Pi's names:
+
+```
+// keys through reverb room 0.8 mix 0.5
+// lead through echo phase 0.375 decay 4 mix 0.4
+// bass through distortion distort 0.6
+keys: seq 60 _ 64 _ 67 _ _ _ >> trisynth 0.01 0.4 >> mul 0.3
+```
+
+More lines, more effects, in the order of the lines, with plug-ins among them. The Sounds
+page lists them (reverb, echo, ping_pong, distortion, bitcrusher, flanger, wobble, slicer,
+tremolo, compressor, ring_mod, krush, octaver, pitch_shift and the rest) with an example
+each. Times are in beats, as in Sonic Pi: `phase 0.375` is three eighths of a beat at any
+tempo. An effect's own sound is joined to the chain's by `mix`, at each effect's usual
+amount unless the comment says. Glicol's own `lpf`, `plate` and `delayms` stay where they
+are, in the chain; these come after all of it.
+
+### Send buses
+
+A bus is an effect the chains share: one reverb for the band, rather than one each. It has
+a track of its own, with a fader, mute, solo, filter, meter and stem, and a chain sends it a
+share of its sound:
+
+```
+// bus space reverb room 0.9                 a bus on a built-in effect
+// bus hall through Dragonfly Hall Reverb    or on an effect plug-in
+// keys sends 0.4 to space
+// snare sends 0.2 to hall
+```
+
+A bus plays only its effect's sound (`mix 1`, unless the comment says); the chain's own
+sound is as it was. What is sent is the chain's sound after its own effects, as its fader
+leaves it: a muted chain sends nothing, and the chain's stem is without the bus. A plug-in
+is one of itself, so a plug-in on a bus is not also on a chain. The Mixer's strip for a
+chain lists its sends (`→ space`), and the bus's strip says what it is (`bus · reverb`).
+
+### Sidechain and ducking
+
+A chain can be turned down each time another plays, the pad making room for the kick:
+
+```
+// pad ducks under kick 0.7                 down by 70% at the kick's loudest
+// pad ducks under kick 0.7 release 0.4     and back up over 0.4 seconds (0.25 if not said)
+```
+
+For a compressor's own shape, `sidechain` has an effect listen to another chain in place
+of its own input: the built-in compressor, a compressor bus, or a CLAP plug-in with a
+sidechain input (which may need telling to use it: LSP's Sidechain Compressor wants
+`// set "Sidechain Compressor Stereo" "Sidechain type" 1`).
+
+```
+// pad through compressor sidechain kick threshold 0.02 slope_above 0.1 relax_time 0.2
+// pad through Sidechain Compressor Stereo sidechain kick
+```
+
+The effect hears the chain as its notes and fader make it, whether or not it is muted, and
+silence when it is not playing. VST3 plug-ins are not given a sidechain.
+
+`susynth-glicol check` says what these comments get wrong: a bus sent to that the set does
+not make, a chain that is not there, an effect that is not one (`revrb`: did you mean
+`reverb`?), an option without its number. Live, the same is said in the log, and the rest
+plays.
 
 ### Delay compensation
 

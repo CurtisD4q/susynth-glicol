@@ -619,6 +619,7 @@ func (s *Seq) Stop(hush bool) {
 	s.mu.Lock()
 	s.mixOld, s.mixCode = "", ""
 	s.mu.Unlock()
+	s.Eng.SetBuses(nil) // running the set makes them again
 	if hush {
 		s.Eng.Hush()
 	} else {
@@ -648,7 +649,11 @@ func (s *Seq) Check(code string) []Note {
 	if err := s.try(code, samples, true); err != nil {
 		return []Note{refusal(code, err)}
 	}
-	return nil
+	var out []Note
+	for _, m := range glicol.Mistakes(code) {
+		out = append(out, Note{Kind: "err", Line: m.Line, Text: m.Text})
+	}
+	return out
 }
 
 // Render plays code through the engine without a sound device: seconds of
@@ -710,7 +715,12 @@ func (s *Seq) usePlugs(code string) {
 	uses := glicol.Plugs(code)
 	host := s.Eng.Plugins()
 	defer s.setControls(code, host) // once the plug-ins are asked for
-	if len(uses) == 0 {
+	for _, m := range glicol.Mistakes(code) {
+		s.note(Note{Kind: "log", Warn: true, Line: m.Line, Text: m.Text})
+	}
+	s.useBuses(code, host)
+	ducks, sends := glicol.Ducks(code), glicol.Sends(code)
+	if len(uses) == 0 && len(ducks) == 0 && len(sends) == 0 {
 		s.Eng.SetChainPlugs(nil)
 		return
 	}
@@ -730,6 +740,14 @@ func (s *Seq) usePlugs(code string) {
 					why = u.Chain + " is not heard by itself: name a chain without ~"
 				}
 				s.note(Note{Kind: "log", Warn: true, Line: u.Line, Text: u.Name + ": " + why})
+			}
+			continue
+		}
+		if u.Builtin {
+			if u.Bad == "" {
+				cp := m[trackName(u.Chain)]
+				cp.FX = append(cp.FX, engine.ChainFX{FX: u.Name, Opts: u.Opts, Key: trackName(u.Key), Line: u.Line})
+				m[trackName(u.Chain)] = cp
 			}
 			continue
 		}
@@ -754,6 +772,7 @@ func (s *Seq) usePlugs(code string) {
 				fx.WantFX(u.Name)
 			}
 			cp.Effects = append(cp.Effects, u.Name)
+			cp.FX = append(cp.FX, engine.ChainFX{Plugin: u.Name, Key: trackName(u.Key), Line: u.Line})
 		} else {
 			host.Want(u.Name)
 			cp.Instrument, cp.SFZ = u.Name, nil
@@ -771,7 +790,49 @@ func (s *Seq) usePlugs(code string) {
 		s.presetMu.Unlock()
 		m[trackName(u.Chain)] = cp
 	}
+	for _, d := range ducks {
+		if !heard[d.Chain] || !heard[d.Key] || d.Key == d.Chain {
+			continue
+		}
+		cp := m[trackName(d.Chain)]
+		cp.FX = append(cp.FX, engine.ChainFX{Key: trackName(d.Key), Duck: &engine.Duck{Amount: d.Amount, Release: d.Release}, Line: d.Line})
+		m[trackName(d.Chain)] = cp
+	}
+	for name, cp := range m { // in the order of their lines
+		slices.SortStableFunc(cp.FX, func(a, b engine.ChainFX) int { return a.Line - b.Line })
+		m[name] = cp
+	}
+	for _, sd := range sends {
+		if !heard[sd.Chain] {
+			continue
+		}
+		cp := m[trackName(sd.Chain)]
+		cp.Sends = append(cp.Sends, engine.ChainSend{Bus: sd.Bus, Level: sd.Level})
+		m[trackName(sd.Chain)] = cp
+	}
 	s.Eng.SetChainPlugs(m)
+}
+
+// useBuses makes the buses the code names (glicol.Buses), asking for the
+// effect plug-ins they are on.
+func (s *Seq) useBuses(code string, host plugin.Host) {
+	heard := glicol.HeardSet(code)
+	var defs []engine.BusDef
+	for _, b := range glicol.Buses(code) {
+		if heard[b.Name] || b.Bad != "" {
+			continue // a mistake, said already
+		}
+		if b.Plugin != "" {
+			fx, ok := host.(plugin.FXHost)
+			if !ok {
+				s.note(Note{Kind: "log", Warn: true, Line: b.Line, Text: "bus " + b.Name + ": plug-ins cannot run here, so what is sent to it is not heard"})
+			} else {
+				fx.WantFX(b.Plugin)
+			}
+		}
+		defs = append(defs, engine.BusDef{Name: b.Name, FX: b.FX, Plugin: b.Plugin, Opts: b.Opts, Key: trackName(b.Key)})
+	}
+	s.Eng.SetBuses(defs)
 }
 
 // Replug asks the plug-ins the code that plays names of the engine's

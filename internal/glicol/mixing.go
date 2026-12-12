@@ -1,0 +1,295 @@
+package glicol
+
+import (
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/susynth/susynth-glicol/internal/synth"
+)
+
+// Effects that do not belong to one chain, and sounds that steer another
+// chain's, are said in comments too:
+//
+//	// bus space reverb room 0.8               a bus, on a built-in effect
+//	// bus hall through Dragonfly Hall Reverb  or on an effect plug-in
+//	// keys sends 0.3 to space                 30% of a chain's sound goes there
+//	// keys through echo phase 0.25 mix 0.3    a built-in effect on one chain
+//	// pad ducks under kick 0.6                turned down as the kick plays
+//	// pad through compressor sidechain kick threshold 0.05
+//	// pad through Sidechain Compressor Stereo sidechain kick
+//
+// A built-in effect is one of Sonic Pi's (FXNames), named in lower case,
+// with its options as words and numbers; a plug-in is named as the
+// Plug-ins page lists it. "sidechain CHAIN" has an effect listen to another
+// chain in place of its own input.
+
+// FXNames are the built-in effects a comment can name.
+func FXNames() []string {
+	var out []string
+	for _, n := range synth.FXUnits() {
+		switch n {
+		case "record", "sound_out", "sound_out_stereo", "scope_out":
+			continue // not effects a chain or a bus can use here
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// IsFX reports whether name is a built-in effect.
+func IsFX(name string) bool { return slices.Contains(FXNames(), name) }
+
+// FXOpts reads an effect's options, "room 0.8 mix 0.4", and the chain it
+// listens to ("sidechain kick", which may come anywhere among them). A word
+// without a number after it is a mistake, given back as bad.
+func FXOpts(s string) (opts map[string]float64, key, bad string) {
+	f := strings.Fields(s)
+	for i := 0; i < len(f); i++ {
+		w := f[i]
+		if i+1 >= len(f) {
+			return opts, key, w
+		}
+		if w == "sidechain" {
+			key = f[i+1]
+			i++
+			continue
+		}
+		v, err := strconv.ParseFloat(f[i+1], 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return opts, key, w
+		}
+		if opts == nil {
+			opts = map[string]float64{}
+		}
+		opts[w] = v
+		i++
+	}
+	return opts, key, ""
+}
+
+// splitKey cuts " sidechain CHAIN" off the end of a plug-in's name.
+func splitKey(name string) (string, string) {
+	if i := strings.LastIndex(name, " sidechain "); i >= 0 {
+		k := strings.TrimSpace(name[i+len(" sidechain "):])
+		if k != "" && !strings.Contains(k, " ") {
+			return strings.TrimSpace(name[:i]), k
+		}
+	}
+	return name, ""
+}
+
+// Bus is one bus a set makes.
+type Bus struct {
+	Name   string
+	FX     string // a built-in effect; "" for a plug-in
+	Plugin string
+	Opts   map[string]float64
+	Key    string // the chain it listens to (sidechain)
+	Bad    string // a word of the options that is not one, or an unknown effect
+	Line   int
+}
+
+var busLine = regexp.MustCompile(`^\s*//\s*bus\s+([a-z][a-z0-9_]*)\s+(.+?)\s*$`)
+
+// Buses are the buses the code makes, in the order of their lines. A name
+// made twice is the later line's.
+func Buses(code string) []Bus {
+	var out []Bus
+	for i, line := range strings.Split(code, "\n") {
+		m := busLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		b := Bus{Name: m[1], Line: i + 1}
+		if p, ok := strings.CutPrefix(m[2], "through "); ok {
+			b.Plugin, b.Key = splitKey(strings.TrimSpace(p))
+		} else {
+			f := strings.Fields(m[2])
+			b.FX = f[0]
+			b.Opts, b.Key, b.Bad = FXOpts(strings.Join(f[1:], " "))
+			if !IsFX(b.FX) {
+				b.Bad = b.FX
+			}
+		}
+		out = slices.DeleteFunc(out, func(o Bus) bool { return o.Name == b.Name })
+		out = append(out, b)
+	}
+	return out
+}
+
+// Send is a share of a chain's sound that goes to a bus.
+type Send struct {
+	Chain, Bus string
+	Level      float64
+	Line       int
+}
+
+var sendLine = regexp.MustCompile(`^\s*//\s*(~?[a-z][a-z0-9_]*)\s+sends\s+([0-9]*\.?[0-9]+)\s+to\s+([a-z][a-z0-9_]*)\s*$`)
+
+// Sends are the sends the code makes, in the order of their lines.
+func Sends(code string) []Send {
+	var out []Send
+	for i, line := range strings.Split(code, "\n") {
+		m := sendLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		v, _ := strconv.ParseFloat(m[2], 64)
+		out = append(out, Send{Chain: m[1], Bus: m[3], Level: v, Line: i + 1})
+	}
+	return out
+}
+
+// Duck is a chain turned down as another plays: by Amount (0 to 1) at
+// the other's loudest, coming back up over Release seconds.
+type Duck struct {
+	Chain, Key      string
+	Amount, Release float64
+	Line            int
+}
+
+var duckLine = regexp.MustCompile(`^\s*//\s*(~?[a-z][a-z0-9_]*)\s+ducks\s+under\s+([a-z][a-z0-9_]*)(?:\s+([0-9]*\.?[0-9]+))?(?:\s+release\s+([0-9]*\.?[0-9]+))?\s*$`)
+
+// Ducks are the ducks the code makes, in the order of their lines.
+func Ducks(code string) []Duck {
+	var out []Duck
+	for i, line := range strings.Split(code, "\n") {
+		m := duckLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		d := Duck{Chain: m[1], Key: m[2], Amount: 0.7, Release: 0.25, Line: i + 1}
+		if m[3] != "" {
+			d.Amount, _ = strconv.ParseFloat(m[3], 64)
+		}
+		if m[4] != "" {
+			d.Release, _ = strconv.ParseFloat(m[4], 64)
+		}
+		d.Amount = math.Min(1, d.Amount)
+		out = append(out, d)
+	}
+	return out
+}
+
+// Mistake is a comment that says something the set cannot do, and why.
+type Mistake struct {
+	Line int
+	Text string
+}
+
+// Mistakes are the comments of code that name what is not there: a bus
+// sent to that the set does not make, a chain that is not heard, an
+// effect that is not one, an option without its number.
+func Mistakes(code string) []Mistake {
+	var out []Mistake
+	heard := HeardSet(code)
+	buses := map[string]bool{}
+	for _, b := range Buses(code) {
+		buses[b.Name] = true
+		switch {
+		case heard[b.Name]:
+			out = append(out, Mistake{b.Line, "bus " + b.Name + ": a chain has that name already; give the bus another"})
+		case b.Bad != "" && b.FX == b.Bad:
+			out = append(out, Mistake{b.Line, "bus " + b.Name + ": there is no effect called " + b.Bad + nearFX(b.Bad) + " (for a plug-in: // bus " + b.Name + " through NAME)"})
+		case b.Bad != "":
+			out = append(out, Mistake{b.Line, "bus " + b.Name + ": " + b.Bad + " needs a number after it"})
+		case b.Key != "" && !heard[b.Key]:
+			out = append(out, Mistake{b.Line, "bus " + b.Name + ": no chain called " + b.Key + " to listen to"})
+		}
+	}
+	for _, s := range Sends(code) {
+		switch {
+		case !heard[s.Chain]:
+			out = append(out, Mistake{s.Line, chainMissing(s.Chain)})
+		case !buses[s.Bus]:
+			out = append(out, Mistake{s.Line, s.Chain + " sends to " + s.Bus + ", but no bus is called that: // bus " + s.Bus + " reverb makes one"})
+		}
+	}
+	for _, d := range Ducks(code) {
+		switch {
+		case !heard[d.Chain]:
+			out = append(out, Mistake{d.Line, chainMissing(d.Chain)})
+		case !heard[d.Key]:
+			out = append(out, Mistake{d.Line, d.Chain + " ducks under " + d.Key + ", but no chain is called that"})
+		case d.Key == d.Chain:
+			out = append(out, Mistake{d.Line, d.Chain + " cannot duck under itself"})
+		}
+	}
+	for _, u := range Plugs(code) {
+		if !u.Effect || !u.Builtin {
+			if u.Effect && u.Key != "" && !heard[u.Key] {
+				out = append(out, Mistake{u.Line, u.Name + ": no chain called " + u.Key + " to listen to"})
+			}
+			continue
+		}
+		switch {
+		case u.Bad != "":
+			out = append(out, Mistake{u.Line, u.Name + ": " + u.Bad + " needs a number after it"})
+		case u.Key != "" && !heard[u.Key]:
+			out = append(out, Mistake{u.Line, u.Name + ": no chain called " + u.Key + " to listen to"})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Mistake) int { return a.Line - b.Line })
+	return out
+}
+
+func chainMissing(c string) string {
+	if strings.HasPrefix(c, "~") {
+		return c + " is not heard by itself: name a chain without ~"
+	}
+	return "the code has no chain called " + c
+}
+
+// nearFX is ", did you mean reverb?" for a name close to an effect's.
+func nearFX(w string) string {
+	best, bd := "", 3
+	for _, n := range FXNames() {
+		if d := editDistance(w, n); d < bd {
+			best, bd = n, d
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return " (did you mean " + best + "?)"
+}
+
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	cur := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			c := 1
+			if ra[i-1] == rb[j-1] {
+				c = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+c)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
+}
+
+// UsesPlugins reports whether code names a plug-in (or an SFZ instrument):
+// as an instrument, an effect on a chain, or a bus's effect.
+func UsesPlugins(code string) bool {
+	for _, u := range Plugs(code) {
+		if !u.Builtin {
+			return true
+		}
+	}
+	for _, b := range Buses(code) {
+		if b.Plugin != "" {
+			return true
+		}
+	}
+	return false
+}
