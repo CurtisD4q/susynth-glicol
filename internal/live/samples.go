@@ -2,6 +2,7 @@ package live
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/susynth/susynth-glicol/internal/engine"
 	"github.com/susynth/susynth-glicol/internal/glicol"
@@ -35,9 +36,21 @@ func AddSamples(vm *glicolvm.VM, code string) error {
 	return nil
 }
 
-func findSamples(code string) ([]sample, *Note) {
+// samplesWith is samplesFor, with samples the set made for itself
+// (recordings, fitted samples) among them.
+func (s *Seq) samplesWith(code string, extra []sample) ([]sample, *Note) {
+	return findSamplesWith(code, extra)
+}
+
+func findSamples(code string) ([]sample, *Note) { return findSamplesWith(code, nil) }
+
+func findSamplesWith(code string, extra []sample) ([]sample, *Note) {
 	var out []sample
 	for _, use := range glicol.Samples(code) {
+		if i := slices.IndexFunc(extra, func(e sample) bool { return e.name == use.Name }); i >= 0 {
+			out = append(out, extra[i])
+			continue
+		}
 		sm, err := synth.GlicolSample(use.Name)
 		if err != nil {
 			return nil, &Note{Kind: "err", Line: use.Line, Text: err.Error()}

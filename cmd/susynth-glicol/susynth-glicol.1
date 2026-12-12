@@ -268,7 +268,7 @@ with
 Glicol 0.13.5 fails on
 .B pan
 with a number, so that is refused.
-.SH EFFECTS, BUSES, DUCKING AND SONGS
+.SH EFFECTS, BUSES, SONGS AND TAKES
 Sonic Pi's effects are built in, and comments put chains through them and make
 buses:
 .TP
@@ -311,6 +311,18 @@ at the next bar,
 to one by name, and
 .B Alt+h
 holds the section playing.
+.TP
+.B "// record \\take 4 beats"
+Records 4 beats of live input from the next bar (Audio input on), lined up
+with the beat;
+.B "sp \\take"
+plays it, and silence until it is whole.
+.TP
+.B "// fit \\loop_amen 4 beats"
+The sample stretched to 4 beats at the tempo, keeping its pitch: cut at its
+hits, or with
+.B tones
+stretched as a melody.
 .PP
 .B check
 says what these comments get wrong; live, the log says it and the rest plays.

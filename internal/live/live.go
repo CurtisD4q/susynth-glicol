@@ -68,9 +68,18 @@ type Seq struct {
 	lastMoves string             // the move comments of the code last run
 	lastCode  string             // the code last run, as it was given
 	song      *songState         // the song playing (song.go); s.mu guards it
-	mixCode   string             // while a set is mixed in: its code, without the old set's
-	mixOld    string             // while a set is mixed in: the code of the one going out
-	mixFresh  bool               // MixIn's run is still to come: the old set's chains are renamed in it
+	// recordings and fitted samples (takes.go); s.mu guards them
+	takes        map[string]*takeState
+	fits         map[string]fitState
+	fitN, recN   int
+	recFor       map[int]string
+	inputLate    time.Duration
+	lastUserCode string // the code last run, as given (before a set mixed out joins it)
+	lastRunID    int
+	quiet        bool   // running again for a recording: no "ran" note
+	mixCode      string // while a set is mixed in: its code, without the old set's
+	mixOld       string // while a set is mixed in: the code of the one going out
+	mixFresh     bool   // MixIn's run is still to come: the old set's chains are renamed in it
 
 	stopped chan struct{} // closed when Start's loop has returned (see Wait)
 
@@ -275,6 +284,7 @@ func (s *Seq) Waiting() bool {
 func (s *Seq) tick() {
 	s.follow()
 	s.stepSong()
+	s.takeRecordings()
 	s.feed.setBPM(s.Eng.BPM())
 	if err := s.feed.takeErr(); err != nil {
 		s.crashed(err)
@@ -506,6 +516,8 @@ func refusal(code string, err error) Note {
 func (s *Seq) run(id int, code string) {
 	// while a set is mixed in, the one going out plays on beside it
 	s.mu.Lock()
+	s.lastUserCode, s.lastRunID = code, id
+	quiet := s.quiet
 	var rename map[string]string // the old set's chains, as they play now
 	if s.mixOld != "" {
 		s.mixCode = code
@@ -519,14 +531,23 @@ func (s *Seq) run(id int, code string) {
 		code = code + "\n\n" + glicol.MixOut(s.mixOld, code)
 	}
 	s.mu.Unlock()
-	samples, missing := s.samplesFor(code)
+	// recordings and fitted samples, under the names of their versions
+	glCode, extra, sNotes := s.prepareSamples(code, true)
+	for _, n := range sNotes {
+		n.RunID = id
+		s.note(n)
+	}
+	if len(sNotes) > 0 {
+		return
+	}
+	samples, missing := s.samplesWith(glCode, extra)
 	if missing != nil {
 		missing.RunID = id
 		s.note(*missing)
 		return
 	}
-	if err := s.try(code, samples, true); err != nil {
-		n := refusal(code, err)
+	if err := s.try(glCode, samples, true); err != nil {
+		n := refusal(glCode, err)
 		n.RunID = id
 		s.note(n)
 		return
@@ -544,7 +565,7 @@ func (s *Seq) run(id int, code string) {
 	}
 	s.running = true
 	s.mu.Unlock()
-	s.feed.setCodeRenaming(code, samples, rename, id)
+	s.feed.setCodeRenaming(glCode, samples, rename, id)
 	s.usePlugs(code)
 	if !was {
 		s.start()
@@ -569,7 +590,10 @@ func (s *Seq) run(id int, code string) {
 	case was:
 		songAt += startAhead
 	}
-	s.useSong(code, s.Eng.BeatAt(int64(math.Round(songAt*engine.SampleRate))))
+	startBeat := s.Eng.BeatAt(int64(math.Round(songAt * engine.SampleRate)))
+	s.useSong(code, startBeat)
+	// recordings asked for start on the bar
+	s.startTakes(math.Ceil(startBeat/engine.BeatsPerCycle-0.05) * engine.BeatsPerCycle)
 	if moves != "" && newMoves {
 		at := s.Eng.Now() + startAhead
 		switch {
@@ -588,7 +612,9 @@ func (s *Seq) run(id int, code string) {
 			last++
 		}
 	}
-	s.note(Note{Kind: "ran", First: 1, Last: last, RunID: id, When: waits})
+	if !quiet {
+		s.note(Note{Kind: "ran", First: 1, Last: last, RunID: id, When: waits})
+	}
 }
 
 // startAhead is how far ahead of the audio a first run waiting for a Link
@@ -659,12 +685,16 @@ func (s *Seq) Check(code string) []Note {
 	if err := s.Err(); err != nil {
 		return []Note{{Kind: "err", Text: err.Error()}}
 	}
-	samples, missing := s.samplesFor(code)
+	glCode, extra, sNotes := s.prepareSamples(code, false)
+	if len(sNotes) > 0 {
+		return sNotes
+	}
+	samples, missing := s.samplesWith(glCode, extra)
 	if missing != nil {
 		return []Note{*missing}
 	}
-	if err := s.try(code, samples, true); err != nil {
-		return []Note{refusal(code, err)}
+	if err := s.try(glCode, samples, true); err != nil {
+		return []Note{refusal(glCode, err)}
 	}
 	var out []Note
 	for _, m := range glicol.Mistakes(code) {

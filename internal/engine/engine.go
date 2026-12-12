@@ -243,9 +243,12 @@ type Engine struct {
 	gate, gateNext map[string]bool
 	gateAt         int64
 	gateSet        bool
-	chainHold      map[string]*pdcDelay // by chain: its sound held back to meet the latest chain
-	chainLate      int                  // frames the chains are held back by, for the latest effect on one
-	sfzOut         map[string][]float32 // by chain: this block's SFZ samples, before its effects
+	// live input being recorded, and recordings whole (input.go)
+	recs      []*inputRec
+	recsDone  []Recording
+	chainHold map[string]*pdcDelay // by chain: its sound held back to meet the latest chain
+	chainLate int                  // frames the chains are held back by, for the latest effect on one
+	sfzOut    map[string][]float32 // by chain: this block's SFZ samples, before its effects
 
 	only   string          // when set, only this track is heard
 	played []string        // tracks that have played a sound, in order
@@ -659,7 +662,9 @@ func (e *Engine) renderInto(mix []float32) []float32 {
 	clear(mix)
 	// the chains first: the notes they play on the built-in player (an
 	// SFZ instrument) start with this block's hits
-	e.blockChains, e.blockBufs = e.takeChains(n, e.takeInput(n))
+	in := e.takeInput(n)
+	e.recordInput(in, n)
+	e.blockChains, e.blockBufs = e.takeChains(n, in)
 	e.startHits(n)
 	if d := time.Since(began); d > e.stat.setupMax {
 		e.stat.setupMax = d

@@ -289,3 +289,31 @@ func stretchBeats(ch [][]float32, outLen, rate int) [][]float32 {
 	}
 	return out
 }
+
+// StretchTo is a copy of src made frames long at the same pitch: cut at
+// its hits, each attack kept (beats), or by overlapping windows (tones).
+// A sample longer than maxStretchSeconds is not stretched.
+func StretchTo(src *Sample, frames int, beats bool) (*Sample, error) {
+	if src == nil || len(src.Data) == 0 {
+		return nil, fmt.Errorf("the sample is empty")
+	}
+	if src.Seconds() > maxStretchSeconds {
+		return nil, fmt.Errorf("a sample up to %d seconds can be fitted; this one is %.0f", maxStretchSeconds, src.Seconds())
+	}
+	ch := [][]float32{src.Data}
+	if src.Right != nil {
+		ch = append(ch, src.Right)
+	}
+	frames = max(1, frames)
+	var res [][]float32
+	if beats {
+		res = stretchBeats(ch, frames, src.Rate)
+	} else {
+		res = wsola(ch, frames, src.Rate/25)
+	}
+	s := &Sample{Name: src.Name, Rate: src.Rate, Data: res[0]}
+	if len(res) > 1 {
+		s.Right = res[1]
+	}
+	return s, nil
+}

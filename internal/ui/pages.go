@@ -615,6 +615,8 @@ var helpLines = []helpLine{
 	{key: "// pad ducks under kick 0.7", text: "the pad is turned down (by 70% at most) each time the kick plays; release 0.3 says how fast it comes back"},
 	{key: "sidechain kick", text: "on a compressor (built in, or a plug-in with a sidechain input): it listens to the kick in place of its own input"},
 	{key: "o: ~input >> lpf 800.0 1.0", text: "live input (turn on Audio input in Settings): a microphone or a guitar through Glicol"},
+	{key: "// record \\take 4 beats", text: "record 4 beats of live input from the next bar (Audio input on); sp \\take plays it, silence until it is whole"},
+	{key: "// fit \\loop_amen 4 beats", text: "the sample stretched to 4 beats at the tempo, keeping its pitch (add tones for a melody); made again when the tempo changes"},
 	{key: "// section verse 8 bars: drums bass", text: "a song: its sections play in turn, each with the chains it names (all: every one), the rest silent; // song repeat goes round again"},
 	{key: "// bpm 140", text: "the tempo, in a comment of its own (Glicol has no word for it); 120 if none"},
 	{key: "// anything", text: "a comment"},

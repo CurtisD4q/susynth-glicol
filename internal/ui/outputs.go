@@ -208,10 +208,14 @@ func (a *App) pollLink() {
 }
 
 // setCaps notes what this machine can do now. Glicol is told none of it:
-// only how late input reaches a recording is kept.
+// only how late input reaches a recording is kept, for // record to line
+// its takes up with the beat.
 func (a *App) setCaps() {
 	if a.feed != nil {
 		a.inLate = a.inputLatency()
+	}
+	if a.seq != nil {
+		a.seq.SetInputLatency(a.inLate)
 	}
 }
 
@@ -263,8 +267,8 @@ func (a *App) inputLatency() time.Duration {
 	return d
 }
 
-// pollInput tells Ruby when the input's delay has changed (the feed holds
-// more once it has run short), so record_input keeps lining up.
+// pollInput notes when the input's delay has changed (the feed holds
+// more once it has run short), so // record keeps lining up.
 func (a *App) pollInput() {
 	if a.feed == nil || time.Since(a.inLateAt) < time.Second {
 		return

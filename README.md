@@ -331,6 +331,19 @@ break: seq 60 >> sp \loop_amen
   `susynth-glicol samples install tr808` downloads one: the TR-808 (13 MB), the Versilian
   Community Sample Library or VSCO 2's orchestral recordings.
 
+**Fit a sample to the tempo.** A loop recorded at another tempo can be stretched to a number
+of beats, keeping its pitch:
+
+```
+// fit \loop_amen 4 beats
+// fit \vocal 8 beats tones
+break: seq 60 >> sp \loop_amen
+```
+
+It is cut at its hits and each hit's attack kept as recorded (good for drums), or with
+`tones` stretched as a melody (voices, chords, whole mixes). It is made again when the
+tempo changes. `render -raw` and `bench` play samples as they are, unfitted.
+
 Files at any sample rate are converted to 48 kHz once, when they load. A sample the code
 names that cannot be found is said, with its line, before anything is heard.
 
@@ -768,6 +781,20 @@ How late the input is heard depends on the **Audio** output; Settings shows the 
 the usual outputs it is about 150 ms. The **lowlatency** output (Linux, PulseAudio or
 PipeWire) keeps a smaller buffer, set in **Low-latency buffer** (40 ms unless changed):
 smaller is heard sooner and asks more of the machine.
+
+**Record a take.** A comment records the input into a sample, to play with `sp` like any
+other:
+
+```
+// record \take 4 beats
+loop: seq 60 _ _ _ >> sp \take >> mul 0.8
+```
+
+The recording starts on the next bar after the line is run, takes 4 beats of input, and is
+lined up with the beat (the input's lateness is allowed for). Until it is whole, `\take`
+plays silence; then the set runs again by itself with the take in it, heard as a change is.
+It records again when the line changes (another number of beats, say); another name keeps
+the first take. Takes are kept while susynth-glicol runs, not with the set.
 
 ### OSC
 
