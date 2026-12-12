@@ -17,9 +17,6 @@ type sample struct {
 	rate        int
 }
 
-// samplesFor finds every sample the code names (sp \name). A name with no
-// sound is the note for the person, on the line it is first used.
-func (s *Seq) samplesFor(code string) ([]sample, *Note) { return findSamples(code) }
 
 // AddSamples gives a Glicol engine of its own every sample the code names,
 // as a Seq gives the one it plays: for a raw render, or a bench.
@@ -36,8 +33,10 @@ func AddSamples(vm *glicolvm.VM, code string) error {
 	return nil
 }
 
-// samplesWith is samplesFor, with samples the set made for itself
-// (recordings, fitted samples) among them.
+// samplesWith finds every sample the code names (sp \name), with
+// samples the set made for itself (recordings, fitted samples) among
+// them. A name with no sound is the note for the person, on the line it
+// is first used.
 func (s *Seq) samplesWith(code string, extra []sample) ([]sample, *Note) {
 	return findSamplesWith(code, extra)
 }
