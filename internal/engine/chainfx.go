@@ -46,9 +46,10 @@ type BusDef struct {
 }
 
 type bus struct {
-	def BusDef
-	fx  *fxState
-	in  []float32
+	def     BusDef
+	fx      *fxState
+	in      []float32
+	started bool // it has its track
 }
 
 // fxState is a built-in effect (or a duck) as it runs on one chain or bus.
@@ -74,31 +75,41 @@ func (e *Engine) SetBuses(defs []BusDef) {
 	for _, d := range defs {
 		b := e.buses[d.Name]
 		if b == nil || b.def.FX != d.FX || b.def.Plugin != d.Plugin {
-			b = &bus{}
-			if _, had := e.buses[d.Name]; !had {
-				e.threadStarted(d.Name, true)
-			}
+			started := b != nil && b.started
+			b = &bus{started: started}
 		}
 		b.def = d
 		if d.FX != "" {
 			b.fx = e.builtinFX(b.fx, d.FX, d.Opts, true)
 		}
-		t := e.track(d.Name)
-		e.notePlayed(d.Name) // a stem of its own
-		if d.Plugin != "" {
-			t.src = "bus · " + d.Plugin
-		} else {
-			t.src = "bus · " + d.FX
-		}
 		keep[d.Name] = b
 		order = append(order, d.Name)
 	}
-	for name := range e.buses {
-		if _, still := keep[name]; !still {
+	for name, b := range e.buses {
+		if _, still := keep[name]; !still && b.started {
 			e.threadEnded(name)
 		}
 	}
 	e.buses, e.busOrder = keep, order
+}
+
+// startBuses gives each bus its track, once the chains have theirs, so
+// the buses come after the chains. e.mu is held.
+func (e *Engine) startBuses() {
+	for _, name := range e.busOrder {
+		b := e.buses[name]
+		if !b.started {
+			b.started = true
+			e.threadStarted(name, true)
+			e.notePlayed(name) // a stem of its own
+		}
+		t := e.track(name)
+		if b.def.Plugin != "" {
+			t.src = "bus · " + b.def.Plugin
+		} else {
+			t.src = "bus · " + b.def.FX
+		}
+	}
 }
 
 // builtinFX is st made, or changed, to be effect name with opts; onBus

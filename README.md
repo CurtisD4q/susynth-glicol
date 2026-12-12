@@ -476,7 +476,7 @@ effect plug-ins and what plays it.
 The limiter looks 1.5 ms ahead and turns the level down smoothly before a loud moment, so loud
 mixes do not distort.
 
-![The Mixer: a strip for each chain, with what it last played, its effects, fader and meter, then the master and its controls](screenshots/mixer.png)
+![The Mixer: a strip for each chain, with what it last played, its effects and sends (bass ducks under the drums, keys and melody send to space), then the space bus's strip, the master and its controls](screenshots/mixer.png)
 
 ### Write your moves as code
 
@@ -590,6 +590,8 @@ line instead; `Alt+g` asks for a section by name; `Alt+h` holds the section play
 plays again and again) until `Alt+h` lets it go on. `check` says what the section lines get
 wrong: a chain that is not there, two sections of one name, a section of no bars or no
 chains.
+
+![A song in its verse: the bottom band says § verse, the comments at the top make the sections, a bus and a duck](screenshots/song.png)
 
 ### Delay compensation
 

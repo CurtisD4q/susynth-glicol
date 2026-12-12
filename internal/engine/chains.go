@@ -127,6 +127,9 @@ func (e *Engine) takeChains(n int, in []float32) (names []string, bufs [][]float
 		}
 	}
 	e.chainNames = append(e.chainNames[:0], names...)
+	if len(names) > 0 {
+		e.startBuses() // after the chains: they number first
+	}
 	for _, name := range names {
 		t := e.track(name)
 		e.notePlayed(name)

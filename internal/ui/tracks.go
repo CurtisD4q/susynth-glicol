@@ -63,6 +63,9 @@ func (a *App) paintTracks(p *mint.Paint, v engine.View, pl *place) {
 	names := map[string]bool{}
 	if a.ed != nil {
 		names = glicol.HeardSet(a.ed.Text())
+		for _, b := range glicol.Buses(a.ed.Text()) {
+			names[b.Name] = true // a bus is in the code too
+		}
 	}
 	size := p.Fit(tracksNarrowW, tracksShortH)
 	slim := size.Narrow()
