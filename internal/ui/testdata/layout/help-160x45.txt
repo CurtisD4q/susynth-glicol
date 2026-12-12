@@ -10,7 +10,7 @@
    Sets                   ↑↓ select · Enter load · a add to the set list · n new · d delete (asks      █ │
    first)                                                                                              █ │   A NEW WINDOW
    Recordings             ↑↓ select · Enter show the path · d delete (asks first)                      █ │     Tracks                                 Alt+v 1
-   Sounds                 ↑↓ select · ←→ fold a group · Enter or i insert the example at the end       █ │     Piano roll                             Alt+v 2
+   Sounds                 ↑↓ select · ←→ fold a group · Enter or i insert the example at the end         │     Piano roll                             Alt+v 2
    of the set                                                                                            │     Mixer                                  Alt+v 3
    Settings               ↑↓ select · ←→ change · Enter edit or reload where it says so                  │     Log                                    Alt+v 4
    Perform                Enter go live · i mix in · Alt+n / Alt+p next / previous · [ ] reorder ·       │   a window takes its page's keys; q closes it

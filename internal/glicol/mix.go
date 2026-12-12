@@ -59,8 +59,8 @@ func MixOut(code, beside string) string {
 	var out []string
 	for _, line := range strings.Split(code, "\n") {
 		switch {
-		case bpmLine.MatchString(line), moveLine.MatchString(line):
-			continue
+		case bpmLine.MatchString(line), moveLine.MatchString(line), sectionLine.MatchString(line), songLine.MatchString(line):
+			continue // the new set's tempo and song are the ones
 		case busLine.MatchString(line):
 			b := busLine.FindStringSubmatch(line)
 			if besideBuses[b[1]] {

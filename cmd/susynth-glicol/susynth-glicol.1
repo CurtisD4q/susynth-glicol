@@ -268,7 +268,7 @@ with
 Glicol 0.13.5 fails on
 .B pan
 with a number, so that is refused.
-.SH EFFECTS, BUSES AND DUCKING
+.SH EFFECTS, BUSES, DUCKING AND SONGS
 Sonic Pi's effects are built in, and comments put chains through them and make
 buses:
 .TP
@@ -292,6 +292,25 @@ back up over 0.3 seconds.
 .B "sidechain kick"
 After a compressor (built in, a bus's, or a CLAP plug-in with a sidechain
 input): the effect listens to the chain named in place of its own input.
+.TP
+.B "// section verse 8 bars: drums bass keys"
+A song: its sections play in turn, each with the chains it names
+.RB ( all
+for every one), the others silent.
+.B "// song repeat"
+goes round again; otherwise the song stops after its last section.
+.B Alt+j
+and
+.B Alt+J
+go to the next and previous section when this one ends,
+.B Alt+}
+and
+.B Alt+{
+at the next bar,
+.B Alt+g
+to one by name, and
+.B Alt+h
+holds the section playing.
 .PP
 .B check
 says what these comments get wrong; live, the log says it and the rest plays.

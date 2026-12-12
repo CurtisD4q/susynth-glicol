@@ -232,6 +232,7 @@ func Mistakes(code string) []Mistake {
 			out = append(out, Mistake{u.Line, u.Name + ": no chain called " + u.Key + " to listen to"})
 		}
 	}
+	out = append(out, songMistakes(code)...)
 	slices.SortStableFunc(out, func(a, b Mistake) int { return a.Line - b.Line })
 	return out
 }

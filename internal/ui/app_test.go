@@ -455,3 +455,15 @@ func TestOldSectionKeysDoNothing(t *testing.T) {
 		}
 	}
 }
+
+// With no song playing, the section keys say how to make one.
+func TestSectionKeysWithoutASong(t *testing.T) {
+	a := testApp()
+	for _, r := range "jJ}{gh" {
+		a.status = ""
+		a.handleKey(key{kind: kRune, r: r, alt: true})
+		if !strings.Contains(a.status, "// section NAME 8 bars") {
+			t.Errorf("Alt+%c: %q", r, a.status)
+		}
+	}
+}

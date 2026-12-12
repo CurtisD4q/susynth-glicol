@@ -700,6 +700,21 @@ func (a *App) altKey(k key) {
 		a.startPrompt("midi", "export MIDI, seconds (1-600): ", "30")
 	case k.r == 'w':
 		a.writeMoves()
+	case k.r == 'j', k.r == 'J', k.r == '}', k.r == '{':
+		// j and J: the next and previous section, when this one ends; } and {
+		// the same at the next bar
+		name := map[bool]string{true: "next", false: "previous"}[k.r == 'j' || k.r == '}']
+		a.gotoSection(name, k.r == '}' || k.r == '{')
+	case k.r == 'g':
+		if a.songPlaying() {
+			a.startPrompt("section", "go to section ("+strings.Join(a.seq.Song().Sections, ", ")+"): ", "")
+		}
+	case k.r == 'h':
+		if a.songPlaying() {
+			if err := a.seq.HoldSection(); err != nil {
+				a.say("hold: "+err.Error(), true)
+			}
+		}
 	case k.r == 'n':
 		a.liveStep(1)
 	case k.r == 'p':
@@ -961,6 +976,10 @@ func (a *App) finishPrompt(kind, name string) {
 		return
 	}
 	switch kind {
+	case "section":
+		if name != "" {
+			a.gotoSection(strings.TrimPrefix(name, ":"), false)
+		}
 	case "save":
 		a.saveSet(name)
 	case "midi":
@@ -1057,4 +1076,23 @@ func (a *App) toggleRecord() {
 		return
 	}
 	a.say("recording → "+a.recFile, false)
+}
+
+// songPlaying says whether a song is playing, with a note when none is.
+func (a *App) songPlaying() bool {
+	if a.seq == nil || a.seq.Song().Current == "" {
+		a.say("no song is playing: // section NAME 8 bars: CHAINS lines make one, then Alt+j and Alt+J move through it (Alt+g by name, Alt+h holds)", true)
+		return false
+	}
+	return true
+}
+
+// gotoSection sends the song to a section by name (or next, previous).
+func (a *App) gotoSection(name string, atBar bool) {
+	if !a.songPlaying() {
+		return
+	}
+	if err := a.seq.GotoSection(strings.TrimSpace(name), atBar); err != nil {
+		a.say("section "+name+": "+err.Error(), true)
+	}
 }

@@ -67,6 +67,7 @@ type Seq struct {
 	sfzSaid   bool               // it has said that SFZ samples are read as their notes first play
 	lastMoves string             // the move comments of the code last run
 	lastCode  string             // the code last run, as it was given
+	song      *songState         // the song playing (song.go); s.mu guards it
 	mixCode   string             // while a set is mixed in: its code, without the old set's
 	mixOld    string             // while a set is mixed in: the code of the one going out
 	mixFresh  bool               // MixIn's run is still to come: the old set's chains are renamed in it
@@ -273,6 +274,7 @@ func (s *Seq) Waiting() bool {
 // has to say (a change taken in, a failure) goes to the screen.
 func (s *Seq) tick() {
 	s.follow()
+	s.stepSong()
 	s.feed.setBPM(s.Eng.BPM())
 	if err := s.feed.takeErr(); err != nil {
 		s.crashed(err)
@@ -557,6 +559,17 @@ func (s *Seq) run(id int, code string) {
 	newMoves := !was || moves != s.lastMoves
 	s.lastMoves, s.lastCode = moves, code
 	s.mu.Unlock()
+	// the song of sections, if the code is one, from where it starts
+	songAt := s.Eng.Now()
+	switch {
+	case !was && s.StartsIn() > 0:
+		songAt += s.StartsIn().Seconds()
+	case was && waits == OnBar:
+		songAt = s.Eng.NextBar(startAhead)
+	case was:
+		songAt += startAhead
+	}
+	s.useSong(code, s.Eng.BeatAt(int64(math.Round(songAt*engine.SampleRate))))
 	if moves != "" && newMoves {
 		at := s.Eng.Now() + startAhead
 		switch {
@@ -620,6 +633,10 @@ func (s *Seq) Stop(hush bool) {
 	s.mixOld, s.mixCode = "", ""
 	s.mu.Unlock()
 	s.Eng.SetBuses(nil) // running the set makes them again
+	s.mu.Lock()
+	s.song = nil
+	s.mu.Unlock()
+	s.Eng.SilenceFrom(0, nil)
 	if hush {
 		s.Eng.Hush()
 	} else {

@@ -63,3 +63,32 @@ func TestMixingComments(t *testing.T) {
 		}
 	}
 }
+
+func TestSong(t *testing.T) {
+	code := "// section intro 4 bars: drums pad\n// section verse 1 bar: drums, bass\n// section chorus 8 bars: all\n// song repeat\n" +
+		"drums: seq 60 >> bd 0.1\npad: saw 110\nbass: saw 55"
+	s := SongOf(code)
+	if !s.Repeat || len(s.Sections) != 3 || s.Sections[1].Bars != 1 || !s.Sections[2].All || s.Index("verse") != 1 {
+		t.Fatalf("%+v", s)
+	}
+	if got := s.Silenced(0, code); !reflect.DeepEqual(got, map[string]bool{"bass": true}) {
+		t.Errorf("intro leaves out %v", got)
+	}
+	if got := s.Silenced(2, code); len(got) != 0 {
+		t.Errorf("chorus leaves out %v", got)
+	}
+	if m := Mistakes(code); len(m) != 0 {
+		t.Errorf("%+v", m)
+	}
+	bad := "// section a 4 bars: drums ghost\n// section a 2 bars: drums\n// section b 0 bars: drums\n// section c 2 bars:\ndrums: seq 60 >> bd 0.1"
+	var all []string
+	for _, m := range Mistakes(bad) {
+		all = append(all, m.Text)
+	}
+	got := strings.Join(all, "\n")
+	for _, want := range []string{"no chain called ghost", "is there already", "at least 1 bar", "names no chains"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+}

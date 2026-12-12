@@ -316,10 +316,7 @@ func (e *Engine) runBuses(mix []float32, n int, gains map[int]gainRamp, metered 
 		}
 		mb := metered[t.id]
 		for i := 0; i < n; i++ {
-			g := gr.to
-			if gr.from != gr.to {
-				g = ramp(gr.from, gr.to, i)
-			}
+			g := gr.gain(i)
 			l, r := buf[i*2]*g, buf[i*2+1]*g
 			dry[i*2] += l
 			dry[i*2+1] += r
@@ -342,5 +339,68 @@ func (e *Engine) clearBuses(n int) {
 	}
 }
 
-// gainRamp is a track's gain over a block: where it starts and ends.
-type gainRamp struct{ from, to float32 }
+// gainRamp is a track's gain over a block: where it starts and where it
+// goes, from frame at of the block on (a section of a song starting there).
+type gainRamp struct {
+	from, to float32
+	at       int
+}
+
+// gain is the gain at frame i of the block.
+func (gr gainRamp) gain(i int) float32 {
+	if gr.from == gr.to {
+		return gr.to
+	}
+	if i < gr.at {
+		return gr.from
+	}
+	return ramp(gr.from, gr.to, i-gr.at)
+}
+
+// SilenceFrom has the tracks named silent (nil: none silent) from sample
+// at of the engine's clock on, to the frame: the chains not in a song's
+// section. A later call before then takes its place.
+func (e *Engine) SilenceFrom(at int64, names map[string]bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if at <= e.samples {
+		e.gate, e.gateNext = names, nil
+		return
+	}
+	e.gateNext, e.gateAt, e.gateSet = names, at, true
+}
+
+// gateFor is the tracks silenced in the block of n frames about to be
+// made, those silenced before it, and the frame the change is on. e.mu is
+// held.
+func (e *Engine) gateFor(n int) (now, before map[string]bool, at int) {
+	before = e.gate
+	if e.gateSet && e.gateAt < e.samples+int64(n) {
+		e.gate, e.gateNext, e.gateSet = e.gateNext, nil, false
+		at = max(0, int(e.gateAt-e.samples))
+	}
+	return e.gate, before, at
+}
+
+// BeatAt is the beat of the engine's grid at a sample of its clock, and
+// SampleAtBeat the sample a beat falls on.
+func (e *Engine) BeatAt(sample int64) float64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.beatAt(sample)
+}
+
+// SampleAtBeat: see BeatAt.
+func (e *Engine) SampleAtBeat(beat float64) int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.sampleAtBeat(beat)
+}
+
+// Rendered is the sample of the engine's clock made up to: what is
+// scheduled from it on is not made yet.
+func (e *Engine) Rendered() int64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.samples
+}

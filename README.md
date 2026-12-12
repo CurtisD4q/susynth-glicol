@@ -35,7 +35,7 @@ lead: seq 72 _75 79 _72 >> squsynth 0.005 0.15 >> mul 0.12 >> plate 0.2
 * [How it works](#how-it-works)
 * [Install](#install): [prerequisites](#prerequisites), [build from source](#build-from-source), [quick start](#quick-start)
 * [Guide: play live](#guide-play-live): from your first chain to performing a set list
-* [Mix](#mix): choosing tracks, the Mixer, live moves as code, built-in effects, send buses, sidechain and ducking, delay compensation
+* [Mix](#mix): choosing tracks, the Mixer, live moves as code, built-in effects, send buses, sidechain and ducking, songs in sections, delay compensation
 * [Use more than one monitor](#use-more-than-one-monitor): Tracks, the piano roll, the Mixer or the log in windows of their own
 * [Plug-ins and instruments](#plug-ins-and-instruments): CLAP and VST3 instruments and effects, presets, SFZ instruments
 * [Play with others](#play-with-others): Link, MIDI out and MIDI learn, live audio input, OSC
@@ -551,6 +551,32 @@ not make, a chain that is not there, an effect that is not one (`revrb`: did you
 `reverb`?), an option without its number. Live, the same is said in the log, and the rest
 plays.
 
+### Songs in sections
+
+A set can be a song: sections that play one after another, each so many bars long, with the
+chains it names. The others are silent while it plays.
+
+```
+// section intro 4 bars: drums pad
+// section verse 8 bars: drums pad bass keys
+// section chorus 8 bars: all
+// song repeat
+```
+
+Glicol plays every chain all along and the sections silence the ones they leave out, to the
+frame, on the bar line, so nothing restarts and every `seq` stays in step. After the last
+section the song stops, or with `// song repeat` goes round again. A song starts with the
+set, or on the next bar when its lines are added while the set plays; changing a section's
+chains while it plays is heard on the next bar (or at once, as **Changes heard** says).
+
+**Steer it as it plays.** The bottom band shows the section playing (`§ verse`) and where
+it goes next if that is not the next one (`§ verse → chorus`). `Alt+j` and `Alt+J` go to
+the next and previous section when this one ends; `Alt+}` and `Alt+{` go at the next bar
+line instead; `Alt+g` asks for a section by name; `Alt+h` holds the section playing (it
+plays again and again) until `Alt+h` lets it go on. `check` says what the section lines get
+wrong: a chain that is not there, two sections of one name, a section of no bars or no
+chains.
+
 ### Delay compensation
 
 An effect plug-in that looks ahead or filters without smearing phase gives its sound out
@@ -803,6 +829,8 @@ the oscillators, filters, effects and levels, with an example of each.
 | `Alt+l` | the session log in the right-hand pane; `Alt+↑` / `Alt+↓` scroll |
 | `Alt+x` | export a MIDI file (the music keeps playing) |
 | `Alt+w` | write the live moves at the end of the set, as `// move` comments |
+| `Alt+j` / `Alt+J` | a song's next / previous section when this one ends (`Alt+}` / `Alt+{`: at the next bar) |
+| `Alt+g` / `Alt+h` | go to a section by name / hold the section playing |
 | `Alt+i` / `Alt+o` | mix in the next set (it starts muted) / fade out the old set |
 | `Alt+n` / `Alt+p` | next / previous set in the set list |
 | `Alt+t` / `Alt+a` | next theme / next audio output |

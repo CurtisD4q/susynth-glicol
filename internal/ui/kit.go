@@ -354,6 +354,19 @@ func (a *App) badges() []mint.Badge {
 	if label := a.pendingLabel(); label != "" {
 		out = append(out, mint.Badge{Text: label, Kind: mint.BadgeWarn})
 	}
+	if a.seq != nil {
+		// the song: the section playing, and where it goes next if not on
+		if sg := a.seq.Song(); sg.Current != "" {
+			text, kind := "§ "+sg.Current, mint.BadgeInfo
+			switch {
+			case sg.Hold && (sg.Next == "" || sg.Next == sg.Current):
+				text, kind = text+" (held)", mint.BadgeWarn
+			case sg.Next != "":
+				text, kind = text+" → "+sg.Next, mint.BadgeWarn
+			}
+			out = append(out, mint.Badge{Text: text, Short: "§ " + sg.Current, Kind: kind})
+		}
+	}
 	if a.lnk != nil {
 		// Link: who else is there, and the wait for the session's bar line
 		st := a.lnk.State()

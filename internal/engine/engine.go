@@ -238,9 +238,14 @@ type Engine struct {
 	busOrder  []string
 	chainKeys map[string][]float32
 	keysAt    map[string]int64
-	chainHold map[string]*pdcDelay // by chain: its sound held back to meet the latest chain
-	chainLate int                  // frames the chains are held back by, for the latest effect on one
-	sfzOut    map[string][]float32 // by chain: this block's SFZ samples, before its effects
+	// the tracks a song's section leaves out, and the change to it due at
+	// gateAt (chainfx.go)
+	gate, gateNext map[string]bool
+	gateAt         int64
+	gateSet        bool
+	chainHold      map[string]*pdcDelay // by chain: its sound held back to meet the latest chain
+	chainLate      int                  // frames the chains are held back by, for the latest effect on one
+	sfzOut         map[string][]float32 // by chain: this block's SFZ samples, before its effects
 
 	only   string          // when set, only this track is heard
 	played []string        // tracks that have played a sound, in order
@@ -882,10 +887,11 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 	in := e.inBlock[:2*n] // taken with the chains (renderInto)
 	chainNames, chainBufs := e.blockChains, e.blockBufs
 	solo := e.anySolo()
-	gains := map[int]gainRamp{auditionTrack: {1, 1}}
+	gains := map[int]gainRamp{auditionTrack: {1, 1, 0}}
 	metered := map[int][]float32{} // each track's own sound, to measure
 	filtered := map[int]*track{}
 	end := e.samples + int64(n)
+	gated, wasGated, gateFrom := e.gateFor(n)
 	for _, t := range e.tracks {
 		if t.id <= 0 {
 			continue
@@ -899,8 +905,15 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		if !t.gainSet {
 			t.gain, t.gainSet = to, true
 		}
-		gains[t.id] = gainRamp{t.gain, to}
-		t.gain = ramp(t.gain, to, n-1)
+		at := 0
+		if gated[t.name] {
+			to = 0 // not in the song's section playing
+		}
+		if gated[t.name] != wasGated[t.name] {
+			at = gateFrom // the section changes here, to the frame
+		}
+		gains[t.id] = gainRamp{t.gain, to, at}
+		t.gain = gains[t.id].gain(n - 1)
 		metered[t.id] = t.meterBuf(n)
 		if t.filter.active(t.fstep) {
 			t.filter.bufs(n)
@@ -940,7 +953,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 				cb[i] += vb[i] * 0.8 // as a voice is heard on its track
 			}
 			gr := gains[v.Track]
-			v.Gain = ramp(gr.from, gr.to, n-1)
+			v.Gain = gr.gain(n - 1)
 			if !v.Done() {
 				live = append(live, v)
 			}
@@ -948,7 +961,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		}
 		gr, ok := gains[v.Track]
 		if !ok { // its track is gone (Stop): hold the gain while Kill fades it
-			gr = gainRamp{v.Gain, v.Gain}
+			gr = gainRamp{v.Gain, v.Gain, 0}
 		}
 		dry := mix
 		if t := filtered[v.Track]; t != nil {
@@ -961,10 +974,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		sends := e.sendBufs(v.Sends, n)
 		kb := keyed[v.Track]
 		for i := 0; i < made; i++ {
-			g := gr.to
-			if gr.from != gr.to {
-				g = ramp(gr.from, gr.to, i)
-			}
+			g := gr.gain(i)
 			l, r := vb[i*2], vb[i*2+1]
 			if kb.buf != nil {
 				kb.buf[i*2] += l * kb.level
@@ -982,7 +992,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 				mb[i*2+1] += r
 			}
 		}
-		v.Gain = ramp(gr.from, gr.to, n-1)
+		v.Gain = gr.gain(n - 1)
 		if !v.Done() {
 			live = append(live, v)
 		}
@@ -1017,10 +1027,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 			}
 		}
 		for i := 0; i < n; i++ {
-			g := gr.to
-			if gr.from != gr.to {
-				g = ramp(gr.from, gr.to, i)
-			}
+			g := gr.gain(i)
 			g *= p.amp * 0.8
 			dry[i*2] += out[i*2] * g
 			dry[i*2+1] += out[i*2+1] * g
@@ -1057,10 +1064,7 @@ func (e *Engine) mixVoices(mix []float32, n int) {
 		}
 		e.sendToBuses(t, e.chainPlugs[name].Sends, out, scale, n, solo)
 		for i := 0; i < n; i++ {
-			g := gr.to
-			if gr.from != gr.to {
-				g = ramp(gr.from, gr.to, i)
-			}
+			g := gr.gain(i)
 			g *= scale
 			l, r := out[i*2]*g, out[i*2+1]*g
 			dry[i*2] += l
