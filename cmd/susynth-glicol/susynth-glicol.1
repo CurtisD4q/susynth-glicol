@@ -3,18 +3,18 @@
 .\" text says the same in short.
 .TH SUSYNTH-GLICOL 1 "December 2026" "susynth-glicol" "User Commands"
 .SH NAME
-susynth-glicol\-glicol \- live\-code music in your terminal, in Glicol
+susynth\-glicol \- live\-code music in your terminal, in Glicol
 .SH SYNOPSIS
-.B susynth-glicol\-glicol
+.B susynth\-glicol
 .RI [ flags ]
 .RI [ set.glicol ]
 .br
-.B susynth-glicol\-glicol
+.B susynth\-glicol
 .I command
 .RI [ flags ]
 .RI [ arguments ]
 .SH DESCRIPTION
-.B susynth-glicol\-glicol
+.B susynth\-glicol
 plays music written in Glicol, a language of audio chains: a name, a colon,
 then nodes joined by
 .BR >> ,
@@ -40,7 +40,7 @@ and code that would make Glicol itself fail, is refused with a message in plain
 words, and what was playing carries on.
 .SH COMMANDS
 With no command,
-.B susynth-glicol\-glicol
+.B susynth\-glicol
 opens the live editor, with the set named, the last set, or a starter set.
 .TP
 .BI render " set.glicol"
@@ -94,7 +94,7 @@ drum kit), or fetch or delete them.
 Watch the Link session on the network: its peers, tempo and beat.
 .TP
 .BI view " PAGE" "\fR [\fB\-to\fR \fIPID\fR]"
-Show one page of a running susynth-glicol\-glicol in this window, to put it on another
+Show one page of a running susynth\-glicol in this window, to put it on another
 monitor:
 .BR tracks ,
 .BR roll " (the piano roll),"
@@ -105,7 +105,7 @@ or
 in the editor opens one for you.
 .TP
 .BR install " [\fB\-\-system\fR | \fB\-\-prefix\fR \fIDIR\fR]"
-Put susynth-glicol\-glicol on your PATH, in
+Put susynth\-glicol on your PATH, in
 .I ~/.local/bin
 (or
 .I /usr/local/bin
@@ -283,7 +283,7 @@ Loads one of its presets (part of a name will do), or a preset file.
 .B "// keys plays sfz piano"
 The chain's notes play an SFZ instrument on the built-in player, in place of
 Glicol's synth: one installed with
-.BR "susynth-glicol\-glicol instruments install piano" ,
+.BR "susynth\-glicol instruments install piano" ,
 or the path of any
 .I .sfz
 file. No plug-in is needed.
@@ -291,7 +291,7 @@ file. No plug-in is needed.
 The Plug-ins page lists them, sets their controls, and writes these lines for you
 (Enter on one installed). They run in a helper program,
 .BR susynth-glicol\-plughost ,
-installed beside susynth-glicol\-glicol, so one that crashes cannot stop the music. A
+installed beside susynth\-glicol, so one that crashes cannot stop the music. A
 plug-in's sound is kept with the set when it is saved. CLAP plug-ins are looked for
 in
 .I ~/.clap
@@ -326,7 +326,7 @@ sets number 0 of node 1 of
 .B "/glicol ~f 1 0 900"
 is the same. The number lasts until the code sets that node again.
 .SH PLAYING WITH OTHERS
-With Link on (Settings), susynth-glicol\-glicol keeps the tempo of Ableton Live, Bitwig,
+With Link on (Settings), susynth\-glicol keeps the tempo of Ableton Live, Bitwig,
 Sonic Pi and other Link programs on the network, and the first run waits for the
 session's next bar line, so its bars and theirs begin together.
 .SH KEYS
@@ -352,6 +352,10 @@ Mute, solo or silence that track.
 .BR "Alt+r" " then 0 to 6"
 What is beside the code: Tracks, the piano roll, the Mixer, the log, Sounds, Plug-ins,
 or nothing.
+.TP
+.BR "Alt+v" " then 1 to 4, or 0"
+Open Tracks, the piano roll, the Mixer or the log in a new window, for another
+monitor; 0 leaves just the code in this window.
 .TP
 .B Alt+w
 Write the live moves made since (faders, filters, mutes, the master, plug-in
@@ -423,7 +427,7 @@ Play a set, then change it while it plays:
 .PP
 .RS
 .nf
-susynth-glicol\-glicol examples/first.glicol
+susynth\-glicol examples/first.glicol
 .fi
 .RE
 .PP
@@ -431,7 +435,7 @@ Render a minute, with a WAV for each chain:
 .PP
 .RS
 .nf
-susynth-glicol\-glicol render \-stems \-seconds 60 set.glicol
+susynth\-glicol render \-stems \-seconds 60 set.glicol
 .fi
 .RE
 .PP
@@ -440,8 +444,8 @@ few seconds:
 .PP
 .RS
 .nf
-susynth-glicol\-glicol check set.glicol
-susynth-glicol\-glicol soak \-seconds 600 \-edit 4s set.glicol
+susynth\-glicol check set.glicol
+susynth\-glicol soak \-seconds 600 \-edit 4s set.glicol
 .fi
 .RE
 .SH SEE ALSO

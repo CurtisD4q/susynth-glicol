@@ -464,7 +464,9 @@ counter and MIDI and OSC out move with it. Nothing is held back while no effect 
 
 Tracks, the piano roll, the Mixer and the log can each have a window of their own, to put on
 another monitor. Press `Alt+v`, then `1` Tracks, `2` the piano roll, `3` the Mixer or `4` the
-log, and it opens in a new window of your terminal. Each window shows the susynth-glicol you
+log, and it opens in a new window of your terminal. `Alt+v` then `0` leaves just the code in
+the main window, the whole width, once the tools are in windows of their own (as `Alt+r` then
+`0` does; `Alt+r` and a number brings one back). Each window shows the susynth-glicol you
 are playing, at its own size, and takes that page's keys: in Tracks `↑` `↓` choose a track,
 `u` mutes and so on; `^P`, `^G` and `^R` work from any window. Typing code, saving and quitting
 stay in the main window. `q` closes a window; if susynth-glicol stops, its windows wait and
@@ -673,6 +675,7 @@ the oscillators, filters, effects and levels, with an example of each.
 | `Ctrl+↑` / `Ctrl+↓` | nudge the number under the cursor (`Shift` for 10×). Or `Alt+↑` / `Alt+↓` |
 | `Alt+r` `0`–`6` | the right-hand pane: Tracks, piano roll, Mixer, log, Sounds, Plug-ins, or none |
 | `Alt+v` `1`–`4` | Tracks, the piano roll, the Mixer or the log in a new window |
+| `Alt+v` `0` | just the code in the main window, the whole width |
 | `Alt+l` | the session log in the right-hand pane; `Alt+↑` / `Alt+↓` scroll |
 | `Alt+x` | export a MIDI file (the music keeps playing) |
 | `Alt+w` | write the live moves at the end of the set, as `// move` comments |

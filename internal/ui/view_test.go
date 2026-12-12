@@ -361,3 +361,22 @@ func TestAltVThenANumberOpensThatPage(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	ran(2) // nothing more opened
 }
+
+// Alt+v then 0 leaves just the code in this window, with the tools in
+// windows of their own: the code-only layout, from any page, kept.
+func TestAltVThen0LeavesJustTheCode(t *testing.T) {
+	a := viewApp(t)
+	a.gotoPage(pageHelp)
+	press(a, altKey('v'), rk('0'))
+	if !a.cfg.CodeOnly || a.page != pagePlay || a.awaiting != "" {
+		t.Fatalf("Alt+v 0: code only %v, page %v, awaiting %q", a.cfg.CodeOnly, a.page, a.awaiting)
+	}
+	press(a, altKey('v'), altKey('0')) // Alt held through both, and again
+	if !a.cfg.CodeOnly {
+		t.Fatal("Alt+v Alt+0 keeps the code alone")
+	}
+	press(a, altKey('r'), rk('1'))
+	if a.cfg.CodeOnly {
+		t.Fatal("Alt+r 1 brings Tracks back")
+	}
+}

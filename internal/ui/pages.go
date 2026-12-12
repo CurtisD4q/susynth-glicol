@@ -551,6 +551,7 @@ var helpLines = []helpLine{
 	{key: "Alt+r  0-6", text: "the right-hand pane: 1 Tracks · 2 piano roll · 3 Mixer · 4 log · 5 Sounds · 6 Plug-ins · 0 none, the code alone · + - next / previous"},
 	{key: "Alt+c", text: "the right-hand pane takes the keys (Tracks: ↑↓ choose a track, then u s ←→ , . k); Esc gives them back"},
 	{key: "Alt+v  1-4", text: "a new window, for another monitor: 1 Tracks · 2 the piano roll · 3 the Mixer · 4 the log"},
+	{key: "Alt+v  0", text: "just the code in this window, the tools in windows of their own (as Alt+r 0)"},
 	{key: "Alt+x", text: "export the set as a MIDI file (it plays silently in a second Glicol)"},
 	{key: "Alt+w", text: "write the live moves (faders, filters, mutes, master, plug-in controls) into the set as // move comments; a sweep becomes a glide"},
 	{key: "Alt+n / p", text: "perform: next / previous set in the set list"},
