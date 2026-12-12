@@ -1,6 +1,6 @@
 /susynth-glicol
 *.wav
 /dist
-/susynth-plughost
-/susynth-plughost.exe
+/susynth-glicol-plughost
+/susynth-glicol-plughost.exe
 /glicol/target

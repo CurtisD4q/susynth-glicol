@@ -2,7 +2,7 @@
 
 // Package vst3 hosts VST3 plug-ins in pure Go, through purego: no C
 // compiler, no cgo, and no code from Steinberg's SDK. It is a plugin.Format,
-// so susynth's plug-in host offers VST3 next to CLAP, and everything it
+// so susynth-glicol's plug-in host offers VST3 next to CLAP, and everything it
 // makes is driven the same way.
 //
 // VST3 is made of interfaces in the manner of COM: a pointer to an object

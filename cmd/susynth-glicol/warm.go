@@ -32,7 +32,7 @@ func warm(args []string) int {
 	return 0
 }
 
-// warmAfterInstall runs warm once `susynth install` has put susynth in
+// warmAfterInstall runs warm once `susynth-glicol install` has put susynth-glicol in
 // place. The cache is the person's own, so an install for everyone
 // (--system) or through sudo leaves it to each person's first launch. A
 // failure here does not fail the install: the first launch compiles it

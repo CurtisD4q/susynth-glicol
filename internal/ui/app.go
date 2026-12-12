@@ -1,7 +1,7 @@
 // Package ui is the terminal front end: editor, track panes, step display,
 // transport and toasts. It is a Mint program: min-kit runs the terminal,
 // the trail, the pages, the pane titles, the footer and the pop-ups, and
-// susynth draws what is inside its panes (the code, the piano roll, the
+// susynth-glicol draws what is inside its panes (the code, the piano roll, the
 // lists) and keeps its own keys. The small helpers (wording, clipping,
 // cleaning text, checking paths) come from min-base.
 package ui
@@ -182,7 +182,7 @@ func Run(o Options) error {
 		cfg.Theme = o.Theme
 	}
 	if !mint.Interactive() {
-		return errors.New("susynth needs an interactive terminal (for headless use try: susynth render set.syn -o out.wav)")
+		return errors.New("susynth-glicol needs an interactive terminal (for headless use try: susynth-glicol render set.syn -o out.wav)")
 	}
 	a := newApp(cfg)
 	a.version = o.Version
@@ -369,7 +369,7 @@ func (a *App) stopAudio() {
 	// The sink is closed before the engine is waited for: the engine may
 	// be inside the sink's Write, waiting for a device that has stopped
 	// taking sound (a sound server gone, a card unplugged), and only Close
-	// wakes it. Waiting first froze susynth on Alt+a, a new output in
+	// wakes it. Waiting first froze susynth-glicol on Alt+a, a new output in
 	// Settings, or ^Q.
 	if a.sink != nil {
 		a.sink.Close()
@@ -388,7 +388,7 @@ func (a *App) cycleAudio() { a.stepAudio(1) }
 // ---- keys -------------------------------------------------------------------
 
 // loopRe finds the line a heard chain begins on: "bass: saw 55". A chain
-// is what a live_loop was in susynth: a track.
+// is what a live_loop was in susynth-glicol: a track.
 var loopRe = regexp.MustCompile(`^\s*([a-z][a-z0-9_]*)\s*:`)
 
 // trackOnCursor finds the chain the cursor is in and its track number.
@@ -570,7 +570,7 @@ func (a *App) editorKey(k key) {
 }
 
 // copySelection copies (or cuts) the selection, or the current line when
-// nothing is selected, to susynth's clipboard and the system clipboard.
+// nothing is selected, to susynth-glicol's clipboard and the system clipboard.
 func (a *App) copySelection(cut bool) {
 	ed := a.ed
 	text := ed.SelectedText()
@@ -913,7 +913,7 @@ func (a *App) finishPrompt(kind, name string) {
 		a.cfg.ViewTerm = strings.TrimSpace(name)
 		a.saveConfig()
 		if a.cfg.ViewTerm == "" {
-			a.say("viewer windows open in a terminal susynth finds", false)
+			a.say("viewer windows open in a terminal susynth-glicol finds", false)
 		}
 		return
 	case "oscaddr":

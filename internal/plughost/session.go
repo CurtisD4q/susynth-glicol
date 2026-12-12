@@ -18,7 +18,7 @@ import (
 
 // SessionConfig says how a Session runs plug-ins.
 type SessionConfig struct {
-	// Path is the susynth-plughost program; Env its environment (nil:
+	// Path is the susynth-glicol-plughost program; Env its environment (nil:
 	// this program's).
 	Path string
 	Env  []string
@@ -391,7 +391,7 @@ func Resolve(found []plugin.Info, name string) (plugin.Info, error) {
 	case 1:
 		return part[0], nil
 	case 0:
-		return plugin.Info{}, fmt.Errorf("it is not installed (susynth plugins lists the ones that are)")
+		return plugin.Info{}, fmt.Errorf("it is not installed (susynth-glicol plugins lists the ones that are)")
 	}
 	var names []string
 	for _, i := range part {
@@ -1266,7 +1266,7 @@ func (s *Session) Set(name, param string, value float64, at int) {
 				like = append(like, strconv.Quote(x.Name))
 			}
 		}
-		hint := "susynth plugins " + strconv.Quote(p.info.Name) + " lists its controls"
+		hint := "susynth-glicol plugins " + strconv.Quote(p.info.Name) + " lists its controls"
 		if len(like) > 0 {
 			hint = "did you mean " + strings.Join(like, ", ") + "?"
 		}

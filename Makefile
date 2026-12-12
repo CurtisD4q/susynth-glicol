@@ -1,7 +1,7 @@
 # Made from pmin/templates/program/Makefile, with susynth-glicol's own run and demo.
 NAME := susynth-glicol
 FILES :=
-HELPERS := susynth-plughost
+HELPERS := susynth-glicol-plughost
 TARGETS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
 
 .PHONY: build test run demo install uninstall dist clean

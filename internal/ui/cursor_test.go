@@ -9,7 +9,7 @@ import (
 )
 
 // Sounds, Settings and Perform are screens with one pane. These draw them
-// as Mint does and check that what susynth does follows the cursor.
+// as Mint does and check that what susynth-glicol does follows the cursor.
 
 // typed presses one key in the Mint program and draws a frame.
 func typed(a *App, draw func() string, r string) {

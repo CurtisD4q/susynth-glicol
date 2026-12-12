@@ -10,7 +10,7 @@ import (
 )
 
 // viewerFor joins a's viewer socket as a viewer of page at w × h (with
-// no size, only the hello is sent: for a page susynth refuses, which
+// no size, only the hello is sent: for a page susynth-glicol refuses, which
 // closes the connection at once).
 func viewerFor(t *testing.T, a *App, page string, w, h int) *viewConn {
 	t.Helper()
@@ -85,7 +85,7 @@ func viewApp(t *testing.T) *App {
 }
 
 // A viewer is sent its page at its own size, and the page's keys pressed
-// in it act on the susynth being played.
+// in it act on the susynth-glicol being played.
 func TestViewerShowsTracksAndTakesTheirKeys(t *testing.T) {
 	a := viewApp(t)
 	c := viewerFor(t, a, "tracks", 70, 20)
@@ -99,7 +99,7 @@ func TestViewerShowsTracksAndTakesTheirKeys(t *testing.T) {
 	if m.Info != "6 playing" {
 		t.Errorf("info %q", m.Info)
 	}
-	// ↓ chooses the second track, u mutes it: here, in the main susynth
+	// ↓ chooses the second track, u mutes it: here, in the main susynth-glicol
 	for _, k := range []key{{kind: kDown}, rk('u')} {
 		c.send(viewMsg{Kind: "key", Key: toViewKey(k)})
 	}
@@ -159,17 +159,17 @@ func TestViewerMixerKeepsItsOwnLayout(t *testing.T) {
 	}
 }
 
-// When susynth stops, its socket goes; a viewer can't join a susynth
+// When susynth-glicol stops, its socket goes; a viewer can't join a susynth-glicol
 // that isn't there.
 func TestViewerSocketGoesWithSusynth(t *testing.T) {
 	a := viewApp(t)
 	a.views.stop()
 	if _, err := dialView(viewDir(), 0, ""); err == nil {
-		t.Error("joined a susynth that has stopped")
+		t.Error("joined a susynth-glicol that has stopped")
 	}
 }
 
-// The terminal a viewer opens in: the setting's, else the one susynth runs
+// The terminal a viewer opens in: the setting's, else the one susynth-glicol runs
 // in, else one installed; and the command each is given.
 func TestTermFor(t *testing.T) {
 	cmd := []string{"/usr/bin/susynth", "view", "roll", "-socket", "/run/u/susynth/7.sock"}
@@ -237,7 +237,7 @@ func TestTermFor(t *testing.T) {
 }
 
 // Alt+v and a number open a window: the terminal is run with a viewer joined
-// to this susynth by its socket.
+// to this susynth-glicol by its socket.
 func TestOpenViewRunsTheTerminal(t *testing.T) {
 	a := viewApp(t)
 	dir := t.TempDir()
@@ -261,7 +261,7 @@ func TestOpenViewRunsTheTerminal(t *testing.T) {
 	}
 }
 
-// Where the terminal can split, a page opens in a pane beside susynth:
+// Where the terminal can split, a page opens in a pane beside susynth-glicol:
 // the same viewer command a window runs. With no window to open at all
 // (over ssh), that is what Alt+v's choice does without asking.
 func TestOpenViewBeside(t *testing.T) {
@@ -302,17 +302,17 @@ func TestOpenViewBeside(t *testing.T) {
 	}
 }
 
-// A viewer is told susynth's theme with each frame, so its window's
+// A viewer is told susynth-glicol's theme with each frame, so its window's
 // lines and title change with the main window's when the theme does.
 func TestViewerFollowsTheTheme(t *testing.T) {
 	a := viewApp(t)
 	c := viewerFor(t, a, "mixer", 70, 20)
 	if m := nextFrame(t, a, c); m.Theme != a.th.Name {
-		t.Fatalf("frame theme %q, susynth's %q", m.Theme, a.th.Name)
+		t.Fatalf("frame theme %q, susynth-glicol's %q", m.Theme, a.th.Name)
 	}
 	a.th = nextTheme(a.th)
 	if m := nextFrame(t, a, c); m.Theme != a.th.Name {
-		t.Errorf("after a change: frame theme %q, susynth's %q", m.Theme, a.th.Name)
+		t.Errorf("after a change: frame theme %q, susynth-glicol's %q", m.Theme, a.th.Name)
 	}
 }
 

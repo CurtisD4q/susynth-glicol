@@ -52,7 +52,7 @@ func (f *fakePlugs) Plugs() []plughost.PlugView {
 		{Name: "Dexed", Info: plugin.Info{Name: "Dexed", Format: "clap"}, State: "ready", Blocks: 48211, Late: 0},
 		{Name: "sfizz", Info: plugin.Info{Name: "sfizz", Format: "vst3"}, State: "ready", Preset: "/home/me/sounds/piano.vstpreset", Blocks: 48211, Late: 3, Crashes: 1},
 		{Name: "Surge XT", State: "loading"},
-		{Name: "Vital", State: "stand-in", Why: "it is not installed (susynth plugins lists the ones that are)"},
+		{Name: "Vital", State: "stand-in", Why: "it is not installed (susynth-glicol plugins lists the ones that are)"},
 	}
 }
 func (f *fakePlugs) Found() []plugin.Info {
@@ -240,9 +240,9 @@ func TestPluginControls(t *testing.T) {
 
 func TestPluginsPageWithoutPlugins(t *testing.T) {
 	a := layoutApp(t, "default", pagePlugins)
-	a.plugWhy = "susynth-plughost is not installed beside susynth"
+	a.plugWhy = "susynth-glicol-plughost is not installed beside susynth-glicol"
 	text := strings.Join(a.drawText(110, 32), "\n")
-	if !strings.Contains(text, "Plug-ins cannot run here: susynth-plughost is not installed") || !strings.Contains(text, "Glicol's own sound stands in") {
+	if !strings.Contains(text, "Plug-ins cannot run here: susynth-glicol-plughost is not installed") || !strings.Contains(text, "Glicol's own sound stands in") {
 		t.Errorf("%s", text)
 	}
 	a.plugKey(rk('r')) // and no key does harm

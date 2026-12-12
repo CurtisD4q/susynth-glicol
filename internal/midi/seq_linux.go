@@ -13,7 +13,7 @@ import (
 
 // The ALSA sequencer (/dev/snd/seq) is how Linux programs share MIDI
 // devices: every keyboard, controller and MIDI program is a client with
-// ports. susynth joins as a client with one input port and subscribes it
+// ports. susynth-glicol joins as a client with one input port and subscribes it
 // to every port that can be read, so all devices play in at once, and to
 // the system's announcements, so one plugged in later joins too. It is
 // spoken to with ioctls, as alsa-lib does; no C is needed.

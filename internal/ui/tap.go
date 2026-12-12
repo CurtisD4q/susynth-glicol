@@ -11,10 +11,10 @@ import (
 	"github.com/susynth/susynth-glicol/internal/audio"
 )
 
-// The output delay's tap test. susynth plays a run of clicks and you tap
+// The output delay's tap test. susynth-glicol plays a run of clicks and you tap
 // Space on each as you hear it. Where your taps land against where the
 // playhead has the clicks is how much later (or sooner) this output plays
-// than susynth takes it to: the delay moves by that, and the piano roll's
+// than susynth-glicol takes it to: the delay moves by that, and the piano roll's
 // line then meets the sound.
 
 const (
@@ -43,7 +43,7 @@ func (a *App) outDelay() time.Duration {
 	return a.sink.Latency() + time.Duration(a.cfg.OutputDelay[a.sink.Name()])*time.Millisecond
 }
 
-// isHeard says whether the output tells susynth what has been heard, so
+// isHeard says whether the output tells susynth-glicol what has been heard, so
 // its delay is measured rather than guessed.
 func (a *App) isHeard() bool {
 	_, ok := a.sink.(audio.Heard)
