@@ -29,10 +29,6 @@ type nativeMaker func(v *Voice, o func(string, float64) float64) *native
 
 var natives = map[string]nativeMaker{}
 
-// IsNative reports whether a synth wave is a native voice, which has its own
-// filter and reads Sonic Pi's option names.
-func IsNative(wave string) bool { _, ok := natives[wave]; return ok }
-
 func midicps(m float64) float64 { return 440 * math.Pow(2, (m-69)/12) }
 
 func clamp(x, lo, hi float64) float64 { return math.Max(lo, math.Min(hi, x)) }

@@ -202,9 +202,6 @@ func LoadSamples(dir string) (banks, files int, err error) {
 	reg.Lock()
 	reg.banks = next
 	reg.Unlock()
-	fileCache.Lock()
-	fileCache.keys = nil
-	fileCache.Unlock()
 	builtin.Lock()
 	builtin.loaded = nil
 	builtin.Unlock()

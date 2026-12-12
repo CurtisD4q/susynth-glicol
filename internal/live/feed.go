@@ -156,12 +156,6 @@ func (f *feed) setWaitBar(wait bool) {
 	f.mu.Unlock()
 }
 
-// setCode leaves code for the next block, with the samples it names. The
-// order its chains are written in is the order of the tracks.
-func (f *feed) setCode(code string, samples []sample) {
-	f.setCodeRenaming(code, samples, nil, 0)
-}
-
 // setCodeRenaming is setCode for code that renames chains that play now
 // (a set being mixed out): until it is taken in, from's sound is to's.
 // run is the run the code came from, for lighting it as it plays.

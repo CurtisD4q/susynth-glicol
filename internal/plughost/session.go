@@ -674,13 +674,6 @@ func (s *Session) Describe(name string) (d plugin.Desc, ok bool) {
 	return p.desc, true
 }
 
-// ParseDesc reads the answer to describe.
-func ParseDesc(lines []string) plugin.Desc {
-	d := plugin.Desc{Shapes: map[uint32]plugin.Shape{}}
-	parseDescInto(&d, lines)
-	return d
-}
-
 // nextOf is where an answer given in pieces goes on from, -1 when it has
 // finished. A piece that would not move on ends it too.
 func nextOf(lines []string, at int) int {

@@ -13,9 +13,6 @@ func TestNoInputWithoutAServer(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if len(InputAvailable()) != 0 {
-		t.Error("an input backend appeared with no server")
-	}
 }
 
 func TestSilentSourcePaces(t *testing.T) {

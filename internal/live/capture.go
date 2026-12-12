@@ -170,12 +170,3 @@ func beats(f float64) string {
 	}
 	return s
 }
-
-func trim(f float64) string {
-	s := fmt.Sprintf("%.3f", f)
-	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
-	if s == "" || s == "-0" {
-		return "0"
-	}
-	return s
-}

@@ -1,6 +1,7 @@
 package live
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -138,4 +139,13 @@ func TestMixIn(t *testing.T) {
 	if names := strings.Join(trackNames(s.Eng), " "); strings.Contains(names, engine.OldPrefix) {
 		t.Errorf("after StopOld: %s", names)
 	}
+}
+
+func trim(f float64) string {
+	s := fmt.Sprintf("%.3f", f)
+	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	if s == "" || s == "-0" {
+		return "0"
+	}
+	return s
 }

@@ -18,14 +18,6 @@ type Source = media.Source
 // would not open an input (no device, or no permission to record).
 var ErrNoInput = errors.New("live audio input is not available here")
 
-// InputAvailable lists the input backends this machine has.
-func InputAvailable() []string {
-	if systemInputWorks() {
-		return []string{systemInputName()}
-	}
-	return nil
-}
-
 // OpenInput starts recording from an input backend by name: "auto" for
 // this system's (PulseAudio or PipeWire on Linux, Core Audio on macOS,
 // the wave-in device on Windows), that backend's own name, or "none" for a

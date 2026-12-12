@@ -232,17 +232,6 @@ func (s *Seq) Start(ctx context.Context) {
 	}()
 }
 
-// Wait returns once the loop Start began has stopped (its context is
-// done). Without a Start it returns at once.
-func (s *Seq) Wait() {
-	s.mu.Lock()
-	done := s.stopped
-	s.mu.Unlock()
-	if done != nil {
-		<-done
-	}
-}
-
 func (s *Seq) note(n Note) {
 	s.mu.Lock()
 	s.notes = append(s.notes, n)

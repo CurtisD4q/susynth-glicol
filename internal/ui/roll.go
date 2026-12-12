@@ -77,14 +77,6 @@ type rollLay struct {
 	fold         bool // every drum on one row, with no rule over it (the short layout)
 }
 
-// rollLayout lays the roll out from what the loops have played (span), so
-// it stays put as notes come and go from view, and from the notes in view,
-// which it always has room for. The pitches shown are whole octaves, C to
-// B, so a melody that moves about within them moves nothing else.
-func rollLayout(span engine.RollSpan, notes []engine.RollNote, rows int) rollLay {
-	return rollLayoutFor(span, notes, rows, false)
-}
-
 // rollLayoutFor is rollLayout, with fold putting every drum on one row
 // and leaving out the rule between the notes and the drums: the roll's
 // short layout, which keeps its rows for the pitches.

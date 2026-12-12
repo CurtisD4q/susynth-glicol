@@ -100,29 +100,24 @@ func TestStretchBeatsKeepsAttacks(t *testing.T) {
 	}
 }
 
-// Stretched makes a copy to play in place of the sample, keeps it, and
-// makes a recording's again each time, since a recording changes.
-func TestStretchedCopies(t *testing.T) {
-	b := RegisterBuffer(9100, 1)
-	copy(b.Data, drumLoop(PlayRate))
-	copy(b.Right, b.Data)
-	w, err := Stretched("@rec9100", 0.5, StretchBeats)
-	if err != nil {
-		t.Fatal(err)
+// StretchTo makes a copy as long as asked, at the same pitch, in both
+// ways, and leaves the sample as it was.
+func TestStretchTo(t *testing.T) {
+	loop := drumLoop(PlayRate)
+	src := &Sample{Name: "loop", Rate: PlayRate, Data: append([]float32(nil), loop...), Right: append([]float32(nil), loop...)}
+	for _, beats := range []bool{true, false} {
+		s, err := StretchTo(src, 2*PlayRate, beats)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(s.Data) != 2*PlayRate || len(s.Right) != 2*PlayRate {
+			t.Errorf("beats %v: %d frames, want %d", beats, len(s.Data), 2*PlayRate)
+		}
 	}
-	s := lookupSample(w, 0)
-	if s == nil || len(s.Data) != 2*PlayRate || s.Right == nil {
-		t.Fatalf("the copy %q: %v", w, s)
+	if src.Data[100] != loop[100] || len(src.Data) != len(loop) {
+		t.Error("the sample itself changed")
 	}
-	clear(b.Data)
-	w2, _ := Stretched("@rec9100", 0.5, StretchBeats)
-	if s2 := lookupSample(w2, 0); w2 != w || s2.Data[10] != 0 {
-		t.Errorf("a recording that changed should be stretched again, in the same place (%q, %q)", w, w2)
-	}
-	if same, _ := Stretched("@rec9100", 1, StretchTones); same != "@rec9100" {
-		t.Errorf("at its own speed a sample needs no copy: %q", same)
-	}
-	if _, err := Stretched("no_such_sample", 2, StretchTones); err == nil {
-		t.Error("a sample that is not there was stretched")
+	if _, err := StretchTo(&Sample{Rate: PlayRate}, 10, true); err == nil {
+		t.Error("an empty sample was stretched")
 	}
 }

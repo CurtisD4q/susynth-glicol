@@ -286,3 +286,19 @@ func TestRollRowNamesStepEvenly(t *testing.T) {
 		t.Errorf("row names: %s", got)
 	}
 }
+
+// at is the cell at x, y, if it is on the frame.
+func (f *frame) at(x, y int) (cell, bool) {
+	if x < 0 || y < 0 || x >= f.w || y >= f.h {
+		return cell{}, false
+	}
+	return f.cells[y*f.w+x], true
+}
+
+// rollLayout lays the roll out from what the loops have played (span), so
+// it stays put as notes come and go from view, and from the notes in view,
+// which it always has room for. The pitches shown are whole octaves, C to
+// B, so a melody that moves about within them moves nothing else.
+func rollLayout(span engine.RollSpan, notes []engine.RollNote, rows int) rollLay {
+	return rollLayoutFor(span, notes, rows, false)
+}

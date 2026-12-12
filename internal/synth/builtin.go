@@ -118,18 +118,3 @@ func SampleSeconds(name string) (float64, bool) {
 	}
 	return 0, false
 }
-
-// SampleTable is the sample list Ruby gets: every name, with its length in
-// seconds where known (name=seconds).
-func SampleTable() []string {
-	names := SampleNames()
-	out := make([]string, len(names))
-	for i, n := range names {
-		if s, ok := SampleSeconds(n); ok {
-			out[i] = fmt.Sprintf("%s=%.5f", n, s)
-		} else {
-			out[i] = n
-		}
-	}
-	return out
-}

@@ -153,19 +153,6 @@ type mixLay struct {
 	tiny    bool // not upright: a line a strip and nothing else
 }
 
-// size names the layout as the other tools' are named (see sizes.go).
-func (l mixLay) size() mint.Size {
-	switch {
-	case l.tiny:
-		return mint.SizeTiny
-	case !l.upright:
-		return mint.SizeShort
-	case l.slim:
-		return mint.SizeNarrow
-	}
-	return mint.SizeFull
-}
-
 // mixerLayout is the desk's layout in w columns and h rows.
 func mixerLayout(w, h int) mixLay {
 	switch {

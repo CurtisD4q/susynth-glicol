@@ -130,34 +130,6 @@ func itoa(n int) string {
 	return string(b)
 }
 
-// FromHits turns played hits into MIDI notes: one MIDI track per live_loop
-// or thread, in the order they first played. Hits with no MIDI meaning (user
-// samples) are counted in skipped.
-func FromHits(hits []engine.Hit, bpm float64) (notes []Note, names map[int]string, skipped int) {
-	names = map[int]string{}
-	ids := map[string]int{}
-	for _, h := range hits {
-		id, ok := ids[h.Track]
-		if !ok {
-			id = len(ids) + 1
-			ids[h.Track] = id
-			names[id] = h.Track
-		}
-		n, ch, ok := NoteOf(h.Word, h.Params, id)
-		if !ok {
-			skipped++
-			continue
-		}
-		start := float64(h.At) / engine.SampleRate * bpm / 60
-		dur := float64(h.Gate)/engine.SampleRate*bpm/60 + h.Params.Release*bpm/60
-		if dur <= 0 {
-			dur = 0.25
-		}
-		notes = append(notes, Note{Track: id, Channel: ch, Note: n, Vel: Velocity(h.Params.Gain), Start: start, Dur: dur})
-	}
-	return
-}
-
 // FromPlayed turns the notes Glicol's chains played into MIDI notes: one
 // MIDI track per chain, in order (chains not in order follow, as they
 // first play). Drums (bd, sn, hh, and samples whose names say which drum

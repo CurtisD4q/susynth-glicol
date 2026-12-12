@@ -2,7 +2,6 @@ package engine
 
 import (
 	"math"
-	"reflect"
 	"testing"
 
 	"github.com/susynth/susynth-glicol/internal/synth"
@@ -108,12 +107,5 @@ func TestUnitsNest(t *testing.T) {
 	l, _ := splitLR(renderSecs(e, 1))
 	if rmsOf(l) > 1e-6 {
 		t.Fatalf("sound escaped the outer unit: %g", rmsOf(l))
-	}
-}
-
-// The unit names the engine runs are the names Ruby is told about.
-func TestFXUnitNamesAgree(t *testing.T) {
-	if got, want := FXUnitNames(), synth.FXUnits(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("engine units %v, catalogue %v", got, want)
 	}
 }

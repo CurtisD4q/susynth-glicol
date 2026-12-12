@@ -214,3 +214,16 @@ func TestCodeOnly(t *testing.T) {
 		t.Errorf("the Play page setting: %q", a.settingValue(setPlayPage))
 	}
 }
+
+// size names the layout as the other tools' are named (see sizes.go).
+func (l mixLay) size() mint.Size {
+	switch {
+	case l.tiny:
+		return mint.SizeTiny
+	case !l.upright:
+		return mint.SizeShort
+	case l.slim:
+		return mint.SizeNarrow
+	}
+	return mint.SizeFull
+}

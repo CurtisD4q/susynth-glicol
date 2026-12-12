@@ -131,11 +131,3 @@ func (f *frame) blit(src *frame, x int) {
 		}
 	}
 }
-
-// at is the cell at x, y, if it is on the frame.
-func (f *frame) at(x, y int) (cell, bool) {
-	if x < 0 || y < 0 || x >= f.w || y >= f.h {
-		return cell{}, false
-	}
-	return f.cells[y*f.w+x], true
-}

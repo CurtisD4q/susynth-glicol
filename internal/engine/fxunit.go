@@ -24,9 +24,6 @@ type UnitOp struct {
 	BPM    float64 // open: the tempo its time options are in beats of
 }
 
-// FXUnitNames lists the effects that run as units, sorted.
-func FXUnitNames() []string { return synth.FXUnits() }
-
 type fxUnit struct {
 	id, parent int64
 	name       string

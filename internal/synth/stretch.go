@@ -3,109 +3,22 @@ package synth
 import (
 	"fmt"
 	"math"
-	"strings"
-	"sync"
 )
 
 // Time-stretching: playing a sample over a different length of time
-// without moving its pitch. sample's pitch_stretch: does it by playing
-// faster or slower and shifting the pitch back with grains, as Sonic Pi
-// does, which smears drums and warbles on held notes. stretch_mode:
-// chooses a better way for the material, worked out once for the whole
-// sample (and kept) rather than as it plays:
+// without moving its pitch (// fit \loop 4 beats), worked out once for the
+// whole sample rather than as it plays, in one of two ways:
 //
-//	:tones  overlapping windows of the sound are laid closer together or
+//	tones   overlapping windows of the sound are laid closer together or
 //	        further apart, each placed where it best continues the one
 //	        before (WSOLA). Good for melodies, chords, voices, whole mixes.
-//	:beats  the sample is cut at its hits; each hit's attack is kept exactly
+//	beats   the sample is cut at its hits; each hit's attack is kept exactly
 //	        as recorded and only the ring after it is stretched. Good for
 //	        drums and anything percussive.
 
-// Stretch modes, as numbers Ruby sends.
-const (
-	StretchTones = 1
-	StretchBeats = 2
-)
-
-// maxStretchSeconds is the longest sample stretched this way; a longer one
-// would take too long to work out between the code asking and the beat.
+// maxStretchSeconds is the longest sample stretched this way: a longer one
+// would take too long to work out.
 const maxStretchSeconds = 90
-
-var stretched struct {
-	sync.Mutex
-	words map[string]string // source word, speed and mode -> the stretched sample's word
-	order []string
-}
-
-// Stretched gives the word of a copy of the sample word, stretched to play
-// speed times as fast at the same pitch. The copy is made the first time
-// and kept; a recording (which changes) is made again each time.
-func Stretched(word string, speed float64, mode int) (string, error) {
-	if speed <= 0 || math.IsNaN(speed) || math.IsInf(speed, 0) {
-		return "", fmt.Errorf("a sample cannot be stretched by %v", speed)
-	}
-	speed = math.Max(0.1, math.Min(10, speed))
-	if math.Abs(speed-1) < 1e-4 {
-		return word, nil
-	}
-	name, variant := split(word)
-	src := lookupSample(name, variant)
-	if src == nil || len(src.Data) == 0 {
-		return "", fmt.Errorf("sample %s is not loaded", word)
-	}
-	if src.Seconds() > maxStretchSeconds {
-		return "", fmt.Errorf("stretch_mode: works on samples up to %d seconds; this one is %.0f (leave stretch_mode: off for it)", maxStretchSeconds, src.Seconds())
-	}
-	key := fmt.Sprintf("%s|%.4f|%d", word, speed, mode)
-	live := strings.HasPrefix(name, "@rec")
-	stretched.Lock()
-	defer stretched.Unlock()
-	if stretched.words == nil {
-		stretched.words = map[string]string{}
-	}
-	out, have := stretched.words[key]
-	if have && !live {
-		return out, nil
-	}
-	ch := [][]float32{src.Data}
-	if src.Right != nil {
-		ch = append(ch, src.Right)
-	}
-	outLen := max(1, int(math.Round(float64(len(src.Data))/speed)))
-	var res [][]float32
-	if mode == StretchBeats {
-		res = stretchBeats(ch, outLen, src.Rate)
-	} else {
-		res = wsola(ch, outLen, src.Rate/25)
-	}
-	s := &Sample{Name: key, Rate: src.Rate, Data: res[0]}
-	if len(res) > 1 {
-		s.Right = res[1]
-	}
-	s.prepare()
-	if !have {
-		out = fmt.Sprintf("@st%d", len(stretched.order)+1)
-		// keep the newest few; an old one's slot is taken over
-		if len(stretched.order) >= maxStretched {
-			old := stretched.order[0]
-			stretched.order = stretched.order[1:]
-			out = stretched.words[old]
-			delete(stretched.words, old)
-		}
-		stretched.words[key] = out
-		stretched.order = append(stretched.order, key)
-	}
-	reg.Lock()
-	if reg.banks == nil {
-		reg.banks = map[string]*Bank{}
-	}
-	reg.banks[out] = &Bank{Name: out, Samples: []*Sample{s}}
-	reg.Unlock()
-	return out, nil
-}
-
-// maxStretched is how many stretched copies are kept.
-const maxStretched = 48
 
 // wsola stretches or squeezes sound to outLen frames at the same pitch,
 // with windows of n frames. All the channels move together, placed by

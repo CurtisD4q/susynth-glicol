@@ -1,6 +1,10 @@
 package ui
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/susynth/susynth-glicol/internal/glicol"
+)
 
 func TestErrorMarkersFollowLines(t *testing.T) {
 	a := &App{
@@ -59,4 +63,13 @@ func TestBlockHighlightsTheWholeChain(t *testing.T) {
 	if _, _, ok = e.Block(0); ok {
 		t.Fatal("a comment is in no chain")
 	}
+}
+
+// Block returns the 0-based rows of the chain the cursor's row is in.
+func (e *Editor) Block(row int) (int, int, bool) {
+	first, last, ok := glicol.BlockRange(e.Text(), row+1)
+	if !ok {
+		return 0, 0, false
+	}
+	return first - 1, last - 1, true
 }

@@ -2,8 +2,6 @@ package ui
 
 import (
 	"strings"
-
-	"github.com/susynth/susynth-glicol/internal/glicol"
 )
 
 // Editor is a small multi-line text editor (runes) with a selection and undo.
@@ -160,15 +158,6 @@ func (e *Editor) Vert(d int) {
 
 func (e *Editor) Home() { e.col, e.want = 0, 0 }
 func (e *Editor) End()  { e.col = len(e.lines[e.row]); e.want = e.col }
-
-// Block returns the 0-based rows of the chain the cursor's row is in.
-func (e *Editor) Block(row int) (int, int, bool) {
-	first, last, ok := glicol.BlockRange(e.Text(), row+1)
-	if !ok {
-		return 0, 0, false
-	}
-	return first - 1, last - 1, true
-}
 
 // scroll keeps the cursor inside a w x h text viewport.
 func (e *Editor) scroll(w, h int) {

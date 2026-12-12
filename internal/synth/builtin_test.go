@@ -14,7 +14,7 @@ func TestBuiltinSamples(t *testing.T) {
 	if !ok || math.Abs(sec-1.7533) > 0.001 {
 		t.Errorf("loop_amen is %v s (%v), Sonic Pi says 1.7533", sec, ok)
 	}
-	w, err := ResolveSample("loop_amen", 0)
+	w, err := builtinKey("loop_amen")
 	if err != nil || w != "@sp.loop_amen" {
 		t.Fatalf("%q %v", w, err)
 	}
@@ -53,7 +53,7 @@ func playLen(t *testing.T, p Params) (int, float32) {
 }
 
 func TestSampleOptions(t *testing.T) {
-	if _, err := ResolveSample("loop_amen", 0); err != nil {
+	if _, err := GlicolSample("loop_amen"); err != nil {
 		t.Fatal(err)
 	}
 	full, fwd := playLen(t, Params{Gain: 1, Speed: 1})

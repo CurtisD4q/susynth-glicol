@@ -1,6 +1,7 @@
 package synth
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,15 +34,19 @@ func TestSamplesLoadLazily(t *testing.T) {
 	if sec := b.Samples[0].Seconds(); sec != 0.25 { // 12000 frames at 48 kHz
 		t.Errorf("length from the header: %v", sec)
 	}
-	if w, err := ResolveSample("kit", 3); err != nil || w != "kit:3" || b.Samples[3].Data == nil {
-		t.Fatalf("flac in a bank: %q %v", w, err)
+	if sm, err := GlicolSample("kit_3"); err != nil || sm == nil || b.Samples[3].Data == nil {
+		t.Fatalf("flac in a bank: %v %v", sm, err)
 	}
 
 	old := maxLoaded
 	defer func() { maxLoaded = old }()
 	maxLoaded = b.Samples[0].prepared() + 10 // room for one WAV
 	for i := 0; i < 3; i++ {
-		if _, err := ResolveSample("kit", i); err != nil {
+		name := "kit"
+		if i > 0 {
+			name = fmt.Sprintf("kit_%d", i)
+		}
+		if _, err := GlicolSample(name); err != nil {
 			t.Fatal(err)
 		}
 	}
