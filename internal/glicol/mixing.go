@@ -234,6 +234,7 @@ func Mistakes(code string) []Mistake {
 	}
 	out = append(out, songMistakes(code)...)
 	out = append(out, takeMistakes(code)...)
+	out = append(out, controlMistakes(code)...)
 	slices.SortStableFunc(out, func(a, b Mistake) int { return a.Line - b.Line })
 	return out
 }

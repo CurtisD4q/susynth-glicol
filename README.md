@@ -753,6 +753,11 @@ comment is not used; **Tempo** in Settings changes it for everyone. **Link bar l
 bar you share, and **Link offset** moves you a few milliseconds earlier or later.
 `susynth-glicol link` prints the peers, tempo and beat it sees.
 
+Two comments speak to the session from the set: `// bpm link` says the set has no tempo of
+its own and plays at the session's (a reminder, and a warning in the log when Link is off),
+and `// link bpm 128` sets the session's tempo for everyone when the set runs (with the
+number new or changed). With Link off, `// link bpm 128` is the tempo here alone.
+
 susynth-glicol's Link is its own implementation of the protocol, written in Go and tested
 against Ableton's (their LinkHut example).
 
@@ -767,6 +772,19 @@ against Ableton's (their LinkHut example).
 * **MIDI learn:** point at a strip on the Mixer (or the master), or at a plug-in's control,
   press `l` and move a knob on your controller. From then on that knob moves it. `L` forgets
   one, and **MIDI learn** in Settings forgets them all.
+* **MIDI in the code:** with a **MIDI input** chosen in Settings, comments say what the
+  controller does to the set:
+
+  ```
+  // midi cc 74 sets ~cut 200 4000        a knob moves ~cut's number from 200 to 4000
+  // midi cc 1 channel 2 sets lead 2 0 0 1  node 2 of lead, its first number (channel 2 only)
+  // midi note 36 next section            a pad moves the song on (previous section, section NAME, hold)
+  // midi note 37 toggles drums           a pad mutes and unmutes a chain
+  ```
+
+  `sets` moves a number as the OSC messages do: the chain, then the node and the number's
+  place if not the first (counted from 0), then the range the knob's 0 to 127 covers. The
+  number lasts until the code sets that node again.
 
 ### Live audio input
 
@@ -972,9 +990,11 @@ VST3 and commercial plug-ins, the bass and drum instruments, and listening.
 
 ### Known gaps
 
-* **From susynth-sonicpi, not here:** send buses, sidechain and songs in sections, which are
-  words of its language; Glicol mixes its own chains (`mix ~a ~b`) instead.
-* **MIDI in** is for MIDI learn only: Glicol has nothing that waits for a cue.
+* **From susynth-sonicpi, not here:** running one chain under the cursor (Glicol always
+  takes the whole code) and Ruby's helpers (`chord`, `scale`, `define`, `in_thread`).
+  Send buses, sidechain, sections, recording and fitting samples are here as comments.
+* **MIDI in** moves numbers, sections and mutes, as comments and MIDI learn say; it does not
+  play notes into Glicol, which has no way to take them.
 * **Plug-ins:** CLAP on Linux and macOS, VST3 on Linux, and no plug-in windows: a plug-in is
   driven from comments and its page. An instrument is held for its synth's attack and decay,
   with no velocity from Glicol (notes play at 0.8).

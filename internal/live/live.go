@@ -76,10 +76,12 @@ type Seq struct {
 	inputLate    time.Duration
 	lastUserCode string // the code last run, as given (before a set mixed out joins it)
 	lastRunID    int
-	quiet        bool   // running again for a recording: no "ran" note
-	mixCode      string // while a set is mixed in: its code, without the old set's
-	mixOld       string // while a set is mixed in: the code of the one going out
-	mixFresh     bool   // MixIn's run is still to come: the old set's chains are renamed in it
+	quiet        bool // running again for a recording: no "ran" note
+	midiMaps     []glicol.MidiMap
+	linkBPMSet   float64 // the tempo "// link bpm" last gave the session
+	mixCode      string  // while a set is mixed in: its code, without the old set's
+	mixOld       string  // while a set is mixed in: the code of the one going out
+	mixFresh     bool    // MixIn's run is still to come: the old set's chains are renamed in it
 
 	stopped chan struct{} // closed when Start's loop has returned (see Wait)
 
@@ -397,6 +399,9 @@ func (s *Seq) flushPending() {
 // /glicol/amp 0.2 turns it down. Anything else, and MIDI (whose learnt
 // knobs move the faders), is not for Glicol and is let be.
 func (s *Seq) ExternalCue(path string, args []string) error {
+	if s.midiCue(path, args) {
+		return nil
+	}
 	snd, ok, err := glicolMessage(path, args)
 	if err != nil {
 		s.note(Note{Kind: "log", Warn: true, Text: "OSC " + err.Error()})
@@ -567,6 +572,7 @@ func (s *Seq) run(id int, code string) {
 	s.mu.Unlock()
 	s.feed.setCodeRenaming(glCode, samples, rename, id)
 	s.usePlugs(code)
+	s.useControl(code)
 	if !was {
 		s.start()
 		if s.StartsIn() > 0 {

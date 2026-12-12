@@ -85,7 +85,7 @@ var settingRows = [numSettings]settingRow{
 	setOSCIn:       {"OSC in", "take OSC messages from this computer: /glicol/amp 0.5 sets the first number of ~amp as it plays · Enter to set the port (Sonic Pi's is 4560)"},
 	setMidiDev:     {"MIDI output", "where the notes Glicol's seqs play, and MIDI clock, go: one channel per track, drums on 10 · ←→ cycle detected devices · Enter to type a device path, e.g. /dev/snd/midiC1D0"},
 	setMidiClock:   {"MIDI clock", "send clock, start and stop to the MIDI output, so external gear follows the tempo"},
-	setMidiIn:      {"MIDI input", "knobs for MIDI learn on the Mixer · ←→ all devices, one, or off · Enter to type a path"},
+	setMidiIn:      {"MIDI input", "knobs for MIDI learn, and for // midi comments in the set · ←→ all devices, one, or off · Enter to type a path"},
 	setMidiLearn:   {"MIDI learn", "knobs tied to faders: press l on a Mixer strip, then move the knob · Enter forgets them all"},
 	setPlugins:     {"Plug-ins", "CLAP and VST3 plug-ins, for a chain's notes (// lead plays NAME) or its sound (// lead through NAME) · Enter adds folders to look in, and looks again"},
 	setPluginScan:  {"Look for plug-ins", "Enter looks through the plug-in folders again, for ones installed since susynth-glicol started (the Plug-ins page: r)"},

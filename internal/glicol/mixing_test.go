@@ -107,3 +107,41 @@ func TestTakesAndFits(t *testing.T) {
 		t.Errorf("got\n%s", got)
 	}
 }
+
+func TestLinkAndMidiComments(t *testing.T) {
+	code := "// bpm link\n// link bpm 128\n// midi cc 74 sets ~cut 200 4000\n// midi cc 1 channel 2 sets f 1 0 0 1\n" +
+		"// midi note 36 next section\n// midi note 37 toggles pad\n// midi note 38 section chorus\n// midi note 39 hold\n" +
+		"// section chorus 4 bars: all\npad: saw 110 >> lpf ~cut 1.0\n~cut: sig 800\nf: sin 220 >> mul 0.1"
+	if !FollowsLink(code) {
+		t.Error("bpm link")
+	}
+	if v, ok := LinkBPM(code); !ok || v != 128 {
+		t.Error("link bpm", v)
+	}
+	got := MidiMaps(code)
+	want := []MidiMap{
+		{CC: true, Number: 74, Do: "sets", Chain: "~cut", From: 200, To: 4000, Line: 3},
+		{CC: true, Number: 1, Channel: 2, Do: "sets", Chain: "f", Node: 1, From: 0, To: 1, Line: 4},
+		{Number: 36, Do: "next", Line: 5},
+		{Number: 37, Do: "toggles", Chain: "pad", Line: 6},
+		{Number: 38, Do: "section", Section: "chorus", Line: 7},
+		{Number: 39, Do: "hold", Line: 8},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if m := Mistakes(code); len(m) != 0 {
+		t.Errorf("%+v", m)
+	}
+	bad := "// midi cc 74 sets ~nope 0 1\n// midi note 36 toggles ghost\n// midi note 36 dance\n// midi cc 200 sets f 0 1\n// midi note 1 section verse\nf: sin 220"
+	var all []string
+	for _, m := range Mistakes(bad) {
+		all = append(all, m.Text)
+	}
+	s := strings.Join(all, "\n")
+	for _, w := range []string{"no chain called ~nope", "no chain called ghost", "sets ~chain FROM TO", "0 to 127", "no section called verse"} {
+		if !strings.Contains(s, w) {
+			t.Errorf("no %q in\n%s", w, s)
+		}
+	}
+}

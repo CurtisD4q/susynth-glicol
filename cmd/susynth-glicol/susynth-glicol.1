@@ -323,6 +323,19 @@ The sample stretched to 4 beats at the tempo, keeping its pitch: cut at its
 hits, or with
 .B tones
 stretched as a melody.
+.TP
+.B "// midi cc 74 sets ~cut 200 4000"
+A knob on the MIDI input moves a number in the code over that range (the node
+and the number's place first, if not 0).
+.B "// midi note 36 next section"
+(or previous section, section NAME, hold) steers a song;
+.B "// midi note 37 toggles drums"
+mutes and unmutes a chain.
+.TP
+.B "// link bpm 128"
+Sets the Link session's tempo for everyone when the set runs;
+.B "// bpm link"
+plays at the session's tempo.
 .PP
 .B check
 says what these comments get wrong; live, the log says it and the rest plays.
