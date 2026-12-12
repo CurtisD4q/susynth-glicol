@@ -13,9 +13,9 @@
    Recordings             ↑↓ select · Enter show the path · d           │     Piano roll            Alt+v 2
    delete (asks first)                                                  │     Mixer                 Alt+v 3
    Sounds                 ↑↓ select · ←→ fold a group · Enter or        │     Log                   Alt+v 4
-   i insert the example at the end of the set                           │   a window takes its page's
-   Settings               ↑↓ select · ←→ change · Enter edit or         │   keys; q closes it
-   reload where it says so                                              │
+   i insert the example at the end of the set                           │     Code                  Alt+v 0
+   Settings               ↑↓ select · ←→ change · Enter edit or         │   a window takes its page's
+   reload where it says so                                              │   keys; q closes it
    Perform                Enter go live · i mix in · Alt+n /            │
    Alt+p next / previous · [ ] reorder · d remove                       │
    Help                   ↑↓ PgUp PgDn scroll · Tab the Layout          │

@@ -13,8 +13,8 @@
    Sounds                 ↑↓ select · ←→ fold a group · Enter or i insert the example at the end         │     Piano roll                             Alt+v 2
    of the set                                                                                            │     Mixer                                  Alt+v 3
    Settings               ↑↓ select · ←→ change · Enter edit or reload where it says so                  │     Log                                    Alt+v 4
-   Perform                Enter go live · i mix in · Alt+n / Alt+p next / previous · [ ] reorder ·       │   a window takes its page's keys; q closes it
-   d remove                                                                                              │
+   Perform                Enter go live · i mix in · Alt+n / Alt+p next / previous · [ ] reorder ·       │     Code                                   Alt+v 0
+   d remove                                                                                              │   a window takes its page's keys; q closes it
    Help                   ↑↓ PgUp PgDn scroll · Tab the Layout rows: Enter shows a tool beside the       │
    code, or opens a page in a window of its own                                                          │
    Mixer                  ←→ strip · ↑↓ its fader · u mute · s solo · , . filter · 0 back to 100%        │
@@ -26,7 +26,7 @@
    every page but Play    m the pages · ^Q quit                                                          │
    Tracks pane (Alt+c)    ↑↓ choose a track · ←→ its level · u mute · s solo · , . filter · k            │
    silence · Enter go to its chain · Esc back to the editor                                              │
-   a window (Alt+v 1-4)   that page's keys, as above · q closes it                                       │
+   a window (Alt+v 0-4)   that page's keys, as above · q closes it                                       │
    MIDI learn             on a Mixer strip: l, then move a knob on your controller · L forgets it        │
    a pop-up               ↑↓ move in a list, type to filter it · ←→ choose between answers · y n         │
    yes or no · Enter confirm · Esc cancel                                                                │

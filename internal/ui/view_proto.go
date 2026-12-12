@@ -33,6 +33,10 @@ var viewPages = []viewPage{
 
 type viewPage struct{ name, title string }
 
+// codePage is the code in a window of its own (Alt+v then 0): the set as
+// the editor has it, lit as it plays, scrolled on its own.
+var codePage = viewPage{"code", "Code"}
+
 // viewPageNamed is the page a name means: its own name, or its title in
 // any case, with or without spaces or dashes ("piano-roll", "Piano roll").
 // "plugin:NAME" is plug-in NAME's own window.
@@ -44,7 +48,7 @@ func viewPageNamed(s string) (viewPage, bool) {
 	norm := func(s string) string {
 		return strings.NewReplacer(" ", "", "-", "", "_", "").Replace(strings.ToLower(s))
 	}
-	for _, p := range viewPages {
+	for _, p := range append([]viewPage{codePage}, viewPages...) {
 		if norm(s) == p.name || norm(s) == norm(p.title) || (p.name == "roll" && norm(s) == "pianoroll") {
 			return p, true
 		}
@@ -53,7 +57,7 @@ func viewPageNamed(s string) (viewPage, bool) {
 }
 
 func viewPageNames() string {
-	var ns []string
+	ns := []string{codePage.name}
 	for _, p := range viewPages {
 		ns = append(ns, p.name)
 	}

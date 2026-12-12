@@ -362,21 +362,39 @@ func TestAltVThenANumberOpensThatPage(t *testing.T) {
 	ran(2) // nothing more opened
 }
 
-// Alt+v then 0 leaves just the code in this window, with the tools in
-// windows of their own: the code-only layout, from any page, kept.
-func TestAltVThen0LeavesJustTheCode(t *testing.T) {
+// Alt+v then 0 opens the code in a window of its own: the set as the
+// editor has it, scrolled on its own, the main window as it was.
+func TestAltVThen0OpensACodeWindow(t *testing.T) {
 	a := viewApp(t)
-	a.gotoPage(pageHelp)
+	dir := t.TempDir()
+	script := dir + "/term.sh"
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> "+dir+"/ran\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.cfg.ViewTerm = script + " -e {cmd}"
 	press(a, altKey('v'), rk('0'))
-	if !a.cfg.CodeOnly || a.page != pagePlay || a.awaiting != "" {
-		t.Fatalf("Alt+v 0: code only %v, page %v, awaiting %q", a.cfg.CodeOnly, a.page, a.awaiting)
+	var out []byte
+	for i := 0; i < 100 && !strings.Contains(string(out), "view\ncode\n"); i++ {
+		time.Sleep(20 * time.Millisecond)
+		out, _ = os.ReadFile(dir + "/ran")
 	}
-	press(a, altKey('v'), altKey('0')) // Alt held through both, and again
-	if !a.cfg.CodeOnly {
-		t.Fatal("Alt+v Alt+0 keeps the code alone")
+	if !strings.Contains(string(out), "view\ncode\n") || a.cfg.CodeOnly {
+		t.Fatalf("Alt+v 0 ran:\n%s\ncode only %v", out, a.cfg.CodeOnly)
 	}
-	press(a, altKey('r'), rk('1'))
-	if a.cfg.CodeOnly {
-		t.Fatal("Alt+r 1 brings Tracks back")
+	// its own place in the code, moved by its keys
+	a.ed = newEditor(strings.Repeat("// a line\n", 40) + "o: sin 440")
+	v := &viewer{page: codePage, w: 60, h: 10}
+	m := a.drawView(v, 60, 10)
+	if !strings.Contains(m.Info, "line 1 of 41") {
+		t.Errorf("info %q", m.Info)
+	}
+	a.viewKeyPressed(v, key{kind: kEnd})
+	m = a.drawView(v, 60, 10)
+	text := ""
+	for _, c := range m.Cells {
+		text += string(c.R)
+	}
+	if !strings.Contains(m.Info, "line 41 of 41") || !strings.Contains(text, "o: sin 440") || a.ed.row != 0 {
+		t.Errorf("End: info %q, main row %d\n%s", m.Info, a.ed.row, text)
 	}
 }

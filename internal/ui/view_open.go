@@ -177,10 +177,10 @@ func (a *App) viewTerm(cmd []string, title string) (openTerm, bool) {
 
 // chooseView is Alt+v: the next key, a number, is the page to open in a
 // window of its own (1 Tracks, 2 the piano roll, 3 the Mixer, 4 the log),
-// or 0 for the code alone in this one, with the tools in windows.
+// or 0 for the code.
 func (a *App) chooseView() {
 	a.awaiting, a.awaitBuf = "view", ""
-	a.say("new window: "+viewChoices()+" · 0 just the code here · Esc cancels", false)
+	a.say("new window: "+viewChoices()+" · 0 the code · Esc cancels", false)
 }
 
 // viewChoices is "1 Tracks · 2 Piano roll · …", the numbers Alt+v takes.
@@ -200,16 +200,12 @@ func viewChoices() string {
 func (a *App) viewKey(k key) {
 	a.awaiting, a.awaitBuf = "", ""
 	if k.kind == kRune && k.r == '0' {
-		// the tools are in windows of their own: this one keeps the code
-		if a.page != pagePlay {
-			a.gotoPage(pagePlay)
-		}
-		a.setCodeOnly(true)
+		a.openView(codePage) // the code again, in a window of its own
 		return
 	}
 	if k.kind != kRune || k.r < '1' || int(k.r-'1') >= len(viewPages) {
 		if k.kind != kEsc {
-			a.say("no window opened: Alt+v then "+viewChoices()+" · 0 just the code here", false)
+			a.say("no window opened: Alt+v then "+viewChoices()+" · 0 the code", false)
 		}
 		return
 	}
@@ -259,11 +255,15 @@ func (a *App) layoutSection() mint.Section {
 		},
 	}))
 	var wins []mint.Row
-	for i, p := range viewPages {
+	for i, p := range append(append([]viewPage(nil), viewPages...), codePage) {
+		hint := fmt.Sprintf("Alt+v %d", i+1)
+		if p == codePage {
+			hint = "Alt+v 0"
+		}
 		wins = append(wins, mint.Action(mint.ActionOpts{
 			ID:    "win:" + p.name,
 			Label: p.title,
-			Hint:  fmt.Sprintf("Alt+v %d", i+1),
+			Hint:  hint,
 			Does:  func() string { return "opens " + p.title + " in a window of its own" },
 			OnActivate: func(c *mint.Ctx) {
 				a.ctx = c

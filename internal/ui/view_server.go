@@ -45,6 +45,9 @@ type viewer struct {
 
 	plug *plugViewState // a plug-in's window: its own place in the controls
 
+	// a code window: the line at its top, and the line it is on
+	codeTop, codeRow int
+
 	last   viewMsg // the frame last sent, to send only a changed one
 	closed atomic.Bool
 
@@ -228,6 +231,9 @@ func (a *App) drawView(v *viewer, w, h int) viewMsg {
 		})
 	case "log":
 		a.drawLog(f, 0, 0, w, h)
+	case "code":
+		a.drawCodeView(f, v, w, h)
+		m.Info = fmt.Sprintf("line %d of %d · ↑↓ PgUp PgDn scroll", v.codeRow+1, len(a.ed.lines))
 	default:
 		if v.plug != nil {
 			if a.plugs == nil {
@@ -288,7 +294,45 @@ func (a *App) viewKeyPressed(v *viewer, k key) {
 		h := v.h
 		v.mu.Unlock()
 		a.scrollLog(k, h-1)
+	case "code":
+		v.mu.Lock()
+		h := v.h
+		v.mu.Unlock()
+		v.codeRow = codeViewMove(v.codeRow, k, h-1, len(a.ed.lines))
 	}
+}
+
+// drawCodeView draws the code as the editor has it, at the code window's
+// own place: lit as it plays, with its errors, and no cursor or selection
+// of the main window's.
+func (a *App) drawCodeView(f *frame, v *viewer, w, h int) {
+	main := a.ed
+	view := *main
+	view.row = min(v.codeRow, max(0, len(main.lines)-1))
+	view.col, view.top, view.left, view.selecting = 0, v.codeTop, 0, false
+	a.ed = &view
+	defer func() { a.ed = main }()
+	a.drawEditor(f, 0, 0, w, h)
+	v.codeTop, v.codeRow = view.top, view.row
+}
+
+// codeViewMove is where a key takes a code window's line.
+func codeViewMove(row int, k key, page, n int) int {
+	switch k.kind {
+	case kUp:
+		row--
+	case kDown:
+		row++
+	case kPgUp:
+		row -= max(1, page)
+	case kPgDn:
+		row += max(1, page)
+	case kHome:
+		row = 0
+	case kEnd:
+		row = n - 1
+	}
+	return max(0, min(row, n-1))
 }
 
 // tracksViewKey reports whether k is one of the Tracks pane's keys.

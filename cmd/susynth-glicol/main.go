@@ -56,7 +56,7 @@ usage:
   susynth-glicol warm                       compile Glicol's engine now, so the first launch starts
                                             quickly (install does this for you)
   susynth-glicol view PAGE [-to PID]        show one page of a running susynth-glicol in this
-                                            window (tracks, roll, mixer, log): put it on another
+                                            window (code, tracks, roll, mixer, log): put it on another
                                             monitor. Alt+v opens one for you.
   susynth-glicol version                    print which release this is
 

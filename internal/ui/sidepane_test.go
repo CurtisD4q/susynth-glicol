@@ -152,7 +152,7 @@ func TestLayoutIsOnTheHelpPage(t *testing.T) {
 	}
 	// two headings and a spacer, the pane's tools and the code alone, a
 	// row per window and a note
-	if rows := s.Panes[0].Sections[0].Rows; len(rows) != 3+len(sideTools)+1+len(viewPages)+1 {
+	if rows := s.Panes[0].Sections[0].Rows; len(rows) != 3+len(sideTools)+1+len(viewPages)+1+1 { // and the code window
 		t.Fatalf("the Layout pane has %d rows", len(rows))
 	}
 	if a.grab(nil, &mint.Key{Name: "\t"}) {
