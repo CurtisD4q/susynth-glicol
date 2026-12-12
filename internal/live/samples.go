@@ -17,7 +17,6 @@ type sample struct {
 	rate        int
 }
 
-
 // AddSamples gives a Glicol engine of its own every sample the code names,
 // as a Seq gives the one it plays: for a raw render, or a bench.
 func AddSamples(vm *glicolvm.VM, code string) error {
