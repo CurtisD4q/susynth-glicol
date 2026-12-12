@@ -95,3 +95,23 @@ func TestRenderPlaysTheSong(t *testing.T) {
 		t.Errorf("peaks %v %v %v", peak(0.2, 0.8), peak(1.2, 1.8), peak(2.2, 2.5))
 	}
 }
+
+// A song added while a set plays is not said to be in its first section
+// until that section is heard.
+func TestSongStartsWhenHeard(t *testing.T) {
+	s := New(engine.New(), testCache)
+	defer s.Close()
+	<-s.Ready()
+	s.SetChangeOn(OnBar)
+	s.Run("// bpm 120\no: sin 440 >> mul 0.1", 1)
+	play(s, 1.0) // half a bar in
+	s.Run("// bpm 120\n// section a 1 bar: o\no: sin 440 >> mul 0.1", 2)
+	play(s, 0.6) // the song waits for the bar at 2 s
+	if v := s.Song(); v.Current != "" {
+		t.Errorf("before its bar: %+v", v)
+	}
+	play(s, 0.6)
+	if v := s.Song(); v.Current != "a" {
+		t.Errorf("after its bar: %+v", v)
+	}
+}

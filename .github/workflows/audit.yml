@@ -42,9 +42,9 @@ jobs:
           echo "$out"
           test -z "$out"
       - name: dead code outside the tests (for reading, not failing)
-        run: deadcode ./... || true
+        run: deadcode ./... | sed 's/^/  /' || true
       - name: unchecked errors (for reading, not failing)
-        run: errcheck -ignoretests ./... | grep -v 'Close()\|defer \|fs.Parse\|RemoveAll' || true
+        run: errcheck -ignoretests ./... | grep -v 'Close()\|defer \|fs.Parse\|RemoveAll' | sed 's/^/  /' || true
 
   tests:
     runs-on: ubuntu-24.04

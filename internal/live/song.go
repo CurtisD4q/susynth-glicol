@@ -29,6 +29,7 @@ type songState struct {
 	askAtBar  bool
 	hold      bool
 	startBeat float64 // a song not yet started starts on this beat
+	started   bool    // its first section is playing (not only planned)
 }
 
 // SongView is the song that is playing: its sections in order, the one
@@ -54,7 +55,7 @@ func (s *Seq) Song() SongView {
 	for _, sec := range st.song.Sections {
 		v.Sections = append(v.Sections, sec.Name)
 	}
-	if st.cur >= 0 && st.cur < len(st.song.Sections) {
+	if st.started && st.cur >= 0 && st.cur < len(st.song.Sections) {
 		v.Current = st.song.Sections[st.cur].Name
 		v.Bars = st.song.Sections[st.cur].Bars
 	}
@@ -105,7 +106,7 @@ func (s *Seq) useSong(code string, at float64) {
 		st.cur = i
 		s.Eng.SilenceFrom(s.Eng.SampleAtBeat(at), song.Silenced(i, code))
 	} else {
-		st.cur, st.planned = -1, false
+		st.cur, st.planned, st.started = -1, false, false
 		st.startBeat = math.Ceil(at/engine.BeatsPerCycle-0.05) * engine.BeatsPerCycle // a hair past a bar line is that bar
 	}
 	if st.planned { // what comes next follows the new code
@@ -137,9 +138,11 @@ func (s *Seq) stepSong() {
 	switch {
 	case st.cur < 0:
 		if st.startBeat-now <= songLook {
-			st.cur, st.start, st.planned = 0, st.startBeat, false
+			st.cur, st.start, st.planned, st.started = 0, st.startBeat, false, false
 			s.Eng.SilenceFrom(s.Eng.SampleAtBeat(st.start), st.song.Silenced(0, st.code))
 		}
+	case !st.started && now >= st.start:
+		st.started = true // the first section is heard from here
 	case st.planned && now >= st.planBeat:
 		if st.planIdx == -2 {
 			stop = true
