@@ -175,6 +175,7 @@ susynth-glicol instruments                      # free SFZ instruments to downlo
 susynth-glicol plugins                          # the CLAP and VST3 plug-ins found
 susynth-glicol devices                          # audio outputs and MIDI devices
 susynth-glicol bench set.glicol                 # time Glicol's side of a set
+susynth-glicol events set.glicol                # print each note, chain and section as it plays
 susynth-glicol warm                             # compile the engine now (installing does it)
 ```
 
@@ -938,6 +939,18 @@ what the sandbox costs (about 2.4 times, on one set: 4.1% of real time against 9
 sets in `glicol/testdata/events` are kept with what `events` says of them, and `cargo test`
 compares, so a change to the crate or a newer Glicol that changes what the program is told
 shows as a difference (`UPDATE_EVENTS=1 cargo test` keeps the new).
+
+`susynth-glicol events set.glicol` is the whole program's side of the same, with no sound:
+every note with where it lights in the code, the chains as they change, a song's sections and
+what the log says, each on the sample it happens on (`-then other.glicol` runs a change
+halfway, as `Alt+Enter` would):
+
+```
+0 ran lines 1-18
+0 note bass 40.00 sawsynth 0.210s lights 8:10-12 40
+480 chains drums snare hats bass keys melody
+12203 note melody 81.00 squsynth 0.155s lights 15:30-32 ~m
+```
 
 ### Libraries
 

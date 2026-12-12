@@ -70,6 +70,12 @@ Time Glicol's side of a set, with no sound: starting its engine
 with nothing compiled yet), taking the code, taking it again while it plays, and
 each block of sound against the time it stands for.
 .TP
+.BI events " set.glicol"
+Print what a set does as it plays, with no sound, a line each with the sample it
+happens on: the chains heard as they change, every note (its chain, MIDI note,
+what plays it, how long it sounds, and where in the code it lights), a song's
+sections, and what the set says in the log.
+.TP
 .BI soak " set.glicol"
 Play a set live for a while, as the editor would, and report how safely: how long
 each block took against the time it had, dropouts, how long Glicol took, and
@@ -188,6 +194,13 @@ Seconds of sound a step makes (default 0.01).
 .TP
 .B \-cold
 Start with no compiled engine on disk, as a first run does.
+.SS events
+.TP
+.BI \-seconds " N"
+How long to play the set (default 8).
+.TP
+.BI \-then " FILE"
+Run this set halfway through, as Alt+Enter would.
 .SS soak
 .TP
 .BI \-seconds " N"

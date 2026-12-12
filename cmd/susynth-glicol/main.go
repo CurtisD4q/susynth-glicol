@@ -38,6 +38,8 @@ usage:
   susynth-glicol midi [flags] set.glicol    write the notes a set's seqs play to a MIDI file
   susynth-glicol bench [-cold] set.glicol   time Glicol's side of a set, with no sound: starting,
                                             taking the code, and each block against real time
+  susynth-glicol events [flags] set.glicol  print what a set does as it plays, with no sound: each
+                                            note and where it lights, chains, sections, the log
   susynth-glicol soak [flags] set.glicol    play a set live for a while and report how safely:
                                             render time against the time it had, dropouts
   susynth-glicol samples                    list the sample banks found in the samples folder
@@ -67,6 +69,10 @@ flags (bench):
   -seconds N   how long to run the set (default 16; more than 1)
   -step S      seconds of sound a step makes (default 0.01, as the engine's blocks)
   -cold        start with no compiled engine on disk, as a first run does
+
+flags (events):
+  -seconds N   how long to play the set (default 8)
+  -then FILE   run this set halfway through, as Alt+Enter would
 
 flags (soak):
   -seconds N   how long to play (default 60)
@@ -108,6 +114,8 @@ func main() {
 			os.Exit(exportMIDI(args[1:]))
 		case "bench":
 			os.Exit(bench(args[1:]))
+		case "events":
+			os.Exit(events(args[1:]))
 		case "plugins":
 			os.Exit(listPlugins(args[1:]))
 		case "instruments":

@@ -182,7 +182,7 @@ func (e *Engine) playChainNotes(notes []ChainNote) {
 		label, src := chainStep(cn)
 		t.hist = append(t.hist, stamp{rn.At, label})
 		t.src = src
-		if cn.Line > 0 && audible(t, e.anySolo()) && !isOld(t.name) {
+		if cn.Line > 0 && audible(t, e.anySolo()) && !isOld(t.name) && !e.gate[t.name] {
 			e.lit = append(e.lit, litHit{at: rn.At, line: cn.Line, run: cn.Run, from: cn.From, to: cn.To, text: cn.Text})
 		}
 		if t.touch == nil {

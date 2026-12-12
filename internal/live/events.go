@@ -1,0 +1,104 @@
+package live
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/susynth/susynth-glicol/internal/engine"
+)
+
+// Events plays code offline for seconds, as the editor would, and tells
+// what happens, a line each, with the sample of the engine's clock it
+// happens on: the chains heard whenever they change, every note (its
+// chain, MIDI note, what plays it, how long it sounds, and where in the
+// code it lights), a song's sections as they start, and what the set
+// says in the log. With then, that code is run halfway through, as
+// Alt+Enter would.
+func Events(eng *engine.Engine, cacheDir, code string, seconds float64, then string) ([]string, error) {
+	s := New(eng, cacheDir)
+	defer s.Close()
+	<-s.ready
+	if err := s.Err(); err != nil {
+		return nil, err
+	}
+	var out []string
+	add := func(at int64, format string, a ...any) {
+		out = append(out, fmt.Sprintf("%d ", at)+fmt.Sprintf(format, a...))
+	}
+	s.feed.mu.Lock()
+	s.feed.record = func(at int64, ns []engine.ChainNote) {
+		for _, n := range ns {
+			line := fmt.Sprintf("note %s %.2f %s", n.Chain, n.Note, n.Voice)
+			if n.Length > 0 {
+				line += fmt.Sprintf(" %.3fs", n.Length)
+			}
+			if n.Line > 0 {
+				line += fmt.Sprintf(" lights %d:%d-%d %s", n.Line, n.From, n.To, n.Text)
+			}
+			add(at+int64(n.Frame), "%s", line)
+		}
+	}
+	s.feed.mu.Unlock()
+	said := 0
+	tell := func(at int64) {
+		notes := s.Notes()
+		for _, n := range notes[min(said, len(notes)):] {
+			switch {
+			case n.Kind == "ran":
+				add(at, "ran lines %d-%d", n.First, n.Last)
+			case n.Kind == "err":
+				add(at, "refused line %d: %s", n.Line, n.Text)
+			case n.Text != "":
+				where := ""
+				if n.Line > 0 {
+					where = fmt.Sprintf(" line %d", n.Line)
+				}
+				add(at, "log%s: %s", where, n.Text)
+			}
+		}
+		said = len(notes)
+	}
+	s.Run(code, 1)
+	tell(0)
+	var chains []string
+	section := ""
+	half := seconds / 2
+	err := eng.RenderOffline(seconds, func(until float64) error {
+		s.tick()
+		at := eng.Rendered()
+		if then != "" && until >= half {
+			s.Run(then, 2)
+			then = ""
+		}
+		tell(at)
+		var now []string
+		for _, t := range eng.Snapshot().Tracks {
+			if t.Loop {
+				now = append(now, t.Name)
+			}
+		}
+		if !slices.Equal(now, chains) {
+			chains = now
+			add(at, "chains %s", strings.Join(now, " "))
+		}
+		if sg := s.Song(); sg.Current != section {
+			section = sg.Current
+			if section != "" {
+				add(at, "section %s", section)
+			}
+		}
+		if err := s.feed.takeErr(); err != nil {
+			return fmt.Errorf("Glicol itself failed: %s", firstLine(err.Error()))
+		}
+		return nil
+	}, func([]float32) error { return nil })
+	tell(eng.Rendered())
+	slices.SortStableFunc(out, func(a, b string) int {
+		var x, y int64
+		fmt.Sscan(a, &x)
+		fmt.Sscan(b, &y)
+		return int(x - y)
+	})
+	return out, err
+}
