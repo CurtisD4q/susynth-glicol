@@ -4,19 +4,20 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/CurtisD4q/min-base/safefile"
 )
 
-// A set's plug-in sounds are kept in a file beside it: song.rb has
+// A set's plug-in sounds are kept in a file beside it: song.glicol has
 // song.plugins.json. It holds each plug-in's own saved state, so a sound
 // shaped by hand (or one a plug-in has no preset for) comes back with the
 // set.
 
 // SavedPath is where the plug-in sounds of the set at setPath are kept.
 func SavedPath(setPath string) string {
-	return strings.TrimSuffix(setPath, ".rb") + ".plugins.json"
+	return strings.TrimSuffix(setPath, filepath.Ext(setPath)) + ".plugins.json"
 }
 
 type savedFile struct {
