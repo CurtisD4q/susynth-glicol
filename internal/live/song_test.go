@@ -75,3 +75,23 @@ func TestSong(t *testing.T) {
 		t.Errorf("song repeat goes round: %+v", v)
 	}
 }
+
+// A render plays a song's sections too.
+func TestRenderPlaysTheSong(t *testing.T) {
+	code := "// bpm 240\n// section a 1 bar: tone\n// section b 1 bar: other\n" +
+		"tone: sin 440 >> mul 0.3\nother: sin 660 >> mul 0.3"
+	var out []float32
+	if _, err := Render(engine.New(), testCache, code, 2.5, func(b []float32) error { out = append(out, b...); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	// a bar is a second: a tone for one, the other for one, then silence
+	peak := func(from, to float64) (p float32) {
+		for _, x := range out[int(from*engine.SampleRate)*2 : int(to*engine.SampleRate)*2] {
+			p = max(p, x, -x)
+		}
+		return p
+	}
+	if peak(0.2, 0.8) < 0.05 || peak(1.2, 1.8) < 0.05 || peak(2.2, 2.5) > 0.01 {
+		t.Errorf("peaks %v %v %v", peak(0.2, 0.8), peak(1.2, 1.8), peak(2.2, 2.5))
+	}
+}

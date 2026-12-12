@@ -710,6 +710,7 @@ func renderSet(eng *engine.Engine, cacheDir, code string, seconds float64, write
 		return notes, nil
 	}
 	err := eng.RenderOffline(seconds, func(float64) error {
+		s.stepSong() // a song's sections, as they come
 		if err := s.feed.takeErr(); err != nil {
 			return fmt.Errorf("Glicol itself failed: %s", firstLine(err.Error()))
 		}
