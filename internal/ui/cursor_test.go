@@ -109,3 +109,22 @@ func TestPerformKeysActOnTheSetUnderTheCursor(t *testing.T) {
 		t.Fatalf("[ ] at the top left %v", a.setlist)
 	}
 }
+
+// On the Plug-ins page the keys go to the row under Mint's cursor: → on a
+// plug-in of the set opens its controls, and the hint line follows it.
+func TestPluginsKeysFollowTheCursor(t *testing.T) {
+	a := layoutApp(t, "default", pagePlay)
+	a.plugs = &fakePlugs{}
+	a.gotoPage(pagePlugins)
+	s := a.screen(pagePlugins)
+	draw := func() string { return strings.Join(gridText(s.FrameText(32, 110), 32, 110), "\n") }
+	draw()
+	down(a, draw, 1) // the second plug-in of the set: sfizz
+	if got := draw(); !strings.Contains(got, "too slow") {
+		t.Fatalf("the hint is not about sfizz, which was late:\n%s", got)
+	}
+	a.grab(nil, &mint.Key{Name: "right", Special: true})
+	if a.ps.plug != "sfizz" {
+		t.Fatalf("→ opened %q, want sfizz's controls", a.ps.plug)
+	}
+}

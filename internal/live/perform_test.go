@@ -39,6 +39,13 @@ func TestMovesComeBackAsComments(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, code)
 		}
 	}
+	// a filter is written to the hertz and a beat to a hundredth, however
+	// finely the knob turned and the move was timed
+	fine := journal.New()
+	fine.Add("track:bass", 2.13147, "filter", "5968.858122607993")
+	if c, _ := MovesCode(fine, 0, 120); !strings.Contains(c, "// move 2.13 filter bass 5969\n") {
+		t.Errorf("written finer than it is worth:\n%s", c)
+	}
 	if again, _ := MovesCode(j, last, 120); again != "" {
 		t.Errorf("wrote the same moves twice:\n%s", again)
 	}
@@ -93,10 +100,12 @@ func TestMixIn(t *testing.T) {
 	defer s.Close()
 	<-s.Ready()
 	s.SetChangeOn(OnNow)
-	s.Run("// bpm 120\nlead: sin 440 >> mul ~amp\n~amp: sig 0.1\npad: sin 220 >> mul 0.1", 0)
+	// both sets have an arp whose seq names ~m: a seq can only name a
+	// chain of one letter, so the old set's ~m must stay one letter
+	s.Run("// bpm 120\nlead: sin 440 >> mul ~amp\n~amp: sig 0.1\npad: sin 220 >> mul 0.1\narp: seq ~m _ ~m _ >> sawsynth 0.01 0.1 >> mul 0.1\n~m: choose 60 64", 0)
 	play(s, 0.5)
 	trackLevel(s, "lead", 0.5)
-	if _, err := s.MixIn("// bpm 120\nlead: sin 660 >> mul 0.1\nbeat: seq 60 _ 60 _ >> bd 0.1"); err != nil {
+	if _, err := s.MixIn("// bpm 120\nlead: sin 660 >> mul 0.1\nbeat: seq 60 _ 60 _ >> bd 0.1\narp: seq ~m ~m >> squsynth 0.01 0.1 >> mul 0.1\n~m: choose 72"); err != nil {
 		t.Fatal(err)
 	}
 	play(s, 0.3)
@@ -104,7 +113,7 @@ func TestMixIn(t *testing.T) {
 	if strings.Contains(" "+names+" ", " pad ") {
 		t.Errorf("the old pad came back under its own name for a moment: %s", names)
 	}
-	for _, want := range []string{engine.OldPrefix + "lead", engine.OldPrefix + "pad", "lead", "beat"} {
+	for _, want := range []string{engine.OldPrefix + "lead", engine.OldPrefix + "pad", engine.OldPrefix + "arp", "lead", "beat", "arp"} {
 		if !strings.Contains(" "+names+" ", " "+want+" ") {
 			t.Fatalf("tracks %q lack %q", names, want)
 		}

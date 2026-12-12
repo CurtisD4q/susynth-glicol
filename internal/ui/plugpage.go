@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/CurtisD4q/min-base/clean"
@@ -79,11 +80,13 @@ func (a *App) plugInstalled() []plugin.Info {
 	return out
 }
 
-// loopsPlaying names the chains that play a plug-in now.
+// loopsPlaying names the chains that play a plug-in now, or that go
+// through it (an effect).
 func loopsPlaying(v engine.View, name string) string {
 	var out []string
 	for _, t := range v.Tracks {
-		if strings.EqualFold(t.Plugin, name) {
+		through := slices.ContainsFunc(t.FX, func(fx string) bool { return strings.EqualFold(fx, name) })
+		if strings.EqualFold(t.Plugin, name) || through {
 			out = append(out, t.Name)
 		}
 	}
@@ -114,7 +117,7 @@ func (a *App) plugScreen(s *mint.Screen) {
 	}
 	set := mint.Table(mint.TableOpts{
 		ID:      "plugset",
-		Headers: []string{"Plug-in", "Played by", "Status", "Preset"},
+		Headers: []string{"Plug-in", "Chains", "Status", "Preset"},
 		Columns: []mint.Column{{}, {}, {}, {Dim: true}},
 		Get: func() [][]string {
 			v := a.eng.Snapshot()

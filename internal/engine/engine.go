@@ -745,9 +745,11 @@ func (e *Engine) startHits(n int) {
 		t := e.track(h.Track)
 		e.number(t)
 		e.notePlayed(t.name)
-		t.hist = append(t.hist, stamp{h.At, h.Label})
 		t.lastHit = h.At
-		t.src = h.Word
+		if !h.FromChain { // a chain's note is in its steps already, as a note
+			t.hist = append(t.hist, stamp{h.At, h.Label})
+			t.src = h.Word
+		}
 		if rn := rollNote(h, t); !rn.rest() && !h.FromChain {
 			if t.touch == nil {
 				t.touch = map[string]rollTouch{}
@@ -1240,7 +1242,9 @@ func (e *Engine) Snapshot() View {
 			}
 		}
 		for _, s := range t.hist {
-			cell := int((e.beatAt(s.at) - barStart) / BeatsPerCycle * StepCells)
+			// a hit a sample or two before its step (Glicol's steps are
+			// whole samples, the tempo's beat is not) is in that step
+			cell := int((e.beatAt(s.at)-barStart)/BeatsPerCycle*StepCells + 0.02)
 			if cell >= 0 && cell < StepCells {
 				tv.Steps[cell] = StepCell{On: true, Label: s.label}
 			}

@@ -514,7 +514,7 @@ func (s *Seq) run(id int, code string) {
 				rename[n] = glicol.OldPrefix + n
 			}
 		}
-		code = code + "\n\n" + glicol.MixOut(s.mixOld)
+		code = code + "\n\n" + glicol.MixOut(s.mixOld, code)
 	}
 	s.mu.Unlock()
 	samples, missing := s.samplesFor(code)

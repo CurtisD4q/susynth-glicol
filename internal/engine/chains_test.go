@@ -408,3 +408,25 @@ func TestSFZChainsGoThroughTheirEffects(t *testing.T) {
 		t.Errorf("the SFZ chain peaks at %v alone and %v through a halving, want half", dry, wet)
 	}
 }
+
+// A chain's notes show in its Tracks steps as Sonic Pi's loops' do: a
+// drum's or sample's first letter, or the note's name, and the track says
+// what it last played.
+func TestChainStep(t *testing.T) {
+	for _, c := range []struct {
+		cn    ChainNote
+		label byte
+		src   string
+	}{
+		{ChainNote{Voice: "bd", Note: 60}, 'b', "bd"},
+		{ChainNote{Voice: "hh", Note: 60}, 'h', "hh"},
+		{ChainNote{Voice: "sp:drum_snare_hard", Note: 60}, 'd', "@sp.drum_snare_hard"},
+		{ChainNote{Voice: "sawsynth", Note: 36}, 'c', "36"},
+		{ChainNote{Voice: "squsynth", Note: 75}, 'e', "75"},
+		{ChainNote{Voice: "trisynth", Note: 64.02}, 'e', "64"},
+	} {
+		if l, s := chainStep(c.cn); l != c.label || s != c.src {
+			t.Errorf("%+v: %q %q, want %q %q", c.cn, l, s, c.label, c.src)
+		}
+	}
+}

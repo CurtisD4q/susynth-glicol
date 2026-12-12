@@ -126,7 +126,9 @@ func (e *Engine) takeChains(n int, in []float32) (names []string, bufs [][]float
 		t := e.track(name)
 		e.notePlayed(name)
 		t.lastHit = e.samples
-		t.src = "glicol"
+		if t.src == "" {
+			t.src = "glicol" // until its first note says what it plays
+		}
 	}
 	if nf, ok := e.chains.(NoteFeed); ok && len(names) > 0 {
 		e.playChainNotes(nf.Notes())
@@ -172,6 +174,9 @@ func (e *Engine) playChainNotes(notes []ChainNote) {
 		if rn.rest() {
 			continue
 		}
+		label, src := chainStep(cn)
+		t.hist = append(t.hist, stamp{rn.At, label})
+		t.src = src
 		if t.touch == nil {
 			t.touch = map[string]rollTouch{}
 		}
@@ -179,6 +184,21 @@ func (e *Engine) playChainNotes(notes []ChainNote) {
 		e.roll = append(e.roll, rn)
 		t.span.Add(rn)
 	}
+}
+
+// chainStep is what a chain's note shows in the Tracks pane: the letter in
+// its step (the drum's or sample's first letter, or the note's name) and
+// what the track last played (a note, a drum or a sample).
+func chainStep(cn ChainNote) (byte, string) {
+	if d := DrumOf(cn.Voice); d != "" {
+		src := d
+		if strings.HasPrefix(cn.Voice, "sp:") {
+			src = "@sp." + d
+		}
+		return d[0], src
+	}
+	n := int(math.Round(cn.Note))
+	return "ccdeeffggabb"[((n%12)+12)%12], strconv.Itoa(n)
 }
 
 // chainWaves are the Sonic Pi waves Glicol's synths are nearest, for an
