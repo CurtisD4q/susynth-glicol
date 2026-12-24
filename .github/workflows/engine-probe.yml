@@ -46,5 +46,5 @@ jobs:
             $WT print /tmp/built$v.wasm > /tmp/built$v.wat
             $WT print /tmp/carried$v.wasm > /tmp/carried$v.wat
             echo "== engine$v: lines $(wc -l < /tmp/built$v.wat) and $(wc -l < /tmp/carried$v.wat); differing lines: $(diff /tmp/built$v.wat /tmp/carried$v.wat | grep -c '^<')"
-            paste -d'|' /tmp/built$v.wat /tmp/carried$v.wat | awk -F'|' '$1 != $2' | sed 's/  */ /g' | sort | uniq -c | sort -rn | head -40
+            diff /tmp/built$v.wat /tmp/carried$v.wat | sed 's/  */ /g' | head -400
           done
