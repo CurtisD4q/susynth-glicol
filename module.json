@@ -20,11 +20,11 @@
     },
     "engine": {
       "name": "engine.wasm",
-      "sha256": "6119cb09aae83fd2eb1836c00781e8cd715a34fbd52c94f6d74b9c64c9750e64"
+      "sha256": "9df28b2f34bd9b5b12817355479e3587673b1d16195b3ede5c0937f80da8b2b7"
     },
     "engine-0-13-5": {
       "name": "engine-0-13-5.wasm",
-      "sha256": "1002bb56290aac86d092bca2b8ed0a0862744394ce280f819e52635dc143d307"
+      "sha256": "061e9cbef9121b0eafb23062d67e63476f691ebd2285cdbe7a20335f61212634"
     },
     "samples": {
       "name": "samples.zip",
