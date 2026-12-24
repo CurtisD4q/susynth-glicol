@@ -3,7 +3,7 @@
 Glicol as a module for [susynth](https://github.com/CurtisD4q/susynth): the language as a
 folder you add to susynth and take away again, without building susynth.
 
-**Where this is.** This is version 0.2.0 and holds the reader and Glicol's samples. The reader is the half of the language
+**Where this is.** This is version 0.3.0 and holds the reader and Glicol's samples. The reader is the half of the language
 that reads a set's text (its parts, its comments, its samples, what is wrong in it). The
 engine, which makes the sound, is not here yet, and susynth does not play a set with a
 module yet. Glicol is still built into susynth, and stays there until this module plays
@@ -14,7 +14,7 @@ every set exactly as the built-in one does.
 ```sh
 git clone https://github.com/CurtisD4q/susynth-glicol-module
 susynth modules add susynth-glicol-module
-susynth modules                                # lists glicol 0.2.0
+susynth modules                                # lists glicol 0.3.0
 susynth modules check glicol my-set.glicol     # its parts and mistakes, read by the module
 susynth modules remove glicol                  # takes it away
 ```
@@ -36,22 +36,34 @@ memory and the time it may take, and checks what it answers.
 
 ## How reader.wasm was built
 
-From susynth at commit `31f5d40`, with Go 1.26.8. The build repeats: the same commit and Go
-version give the same file, byte for byte.
+From susynth at commit `8286a06`, with Go 1.26.12. The build repeats: the same commit and Go
+version give the same file, byte for byte. It was built twice for this version, from two
+clones in different folders with nothing kept between them, and the two files were the same.
+The clone has to be whole and unchanged, as below: Go writes the commit into the file, so a
+shallow clone, a changed file or a git worktree gives other bytes.
 
 ```sh
-git clone https://github.com/CurtisD4q/susynth && cd susynth && git checkout 31f5d40
+git clone https://github.com/CurtisD4q/susynth && cd susynth && git checkout 8286a06
 GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS=-mod=vendor \
   go build -buildmode=c-shared -trimpath -ldflags='-s -w -buildid=' \
   -o reader.wasm ./internal/glicol/glicolmod
 sha256sum reader.wasm
-# 7ac3ee1b2d8d42d64eef2e8ae0fe30c153efb98760837ea811928d27297fa5e5
+# b903b287dfcb8d0e55efd8faedce6ae7282703d3332d2884525f260b4fddd379
 ```
 
 The reader's source is in susynth for now (`internal/glicol`). It moves here when Glicol is
 taken out of susynth.
 
 ## What was tested
+
+This reader file, with a susynth built from the same commit: `susynth modules add`, `susynth
+modules` and `susynth modules check glicol` on two small sets. It named each set's parts and a
+mistake in a comment line. It did not report a sample or a node that does not exist, which
+`susynth check` does with Glicol built in.
+
+It is built from susynth after the editor's abilities could cross to a module (steps, notes,
+takes and the rest), so it holds their answers. susynth's tests ask them of a reader built from the same source; this
+file itself was not asked them, since `modules check` does not ask them yet.
 
 In susynth's own tests, this reader, run as a module, reads and checks 105 Glicol sets,
 whole and cut short, exactly as the Glicol built into susynth does. Nothing here has been
