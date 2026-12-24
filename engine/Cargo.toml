@@ -31,6 +31,7 @@ petgraph = "=0.6.5"
 # changes vendor/PATCHES.md lists, and built from there. The other two are
 # built as they are published.
 [patch.crates-io]
+ahash = { path = "vendor/ahash" }
 glicol = { path = "vendor/glicol" }
 glicol_synth = { path = "vendor/glicol_synth" }
 glicol_parser = { path = "vendor/glicol_parser" }

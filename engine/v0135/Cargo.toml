@@ -31,6 +31,12 @@ glicol_synth = "=0.13.5"
 pest = "2"
 petgraph = "=0.6.5"
 
+# aHash keys every hash table with numbers it picks by chance while it is
+# compiled; the copy in vendor/ahash takes them from the build instead, so
+# the engine is the same file each time (vendor/PATCHES.md).
+[patch.crates-io]
+ahash = { path = "../vendor/ahash" }
+
 [profile.release]
 opt-level = 3
 lto = "fat"

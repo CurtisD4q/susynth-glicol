@@ -177,3 +177,22 @@ are made the same way and are left as released.
 
 Files: `glicol_synth/src/node/compound/{saw,squ,tri}synth.rs`,
 `glicol/src/util.rs`.
+
+## aHash: the keys of the hash tables are given, not picked by chance
+
+`ahash/` is aHash 0.8.17 as crates.io has it, with one change. Built with
+`compile-time-rng` (as rhai asks for it), aHash picks eight random numbers
+while it is compiled and keys every hash table with them. So no two builds of
+the engine were the same file. And since Glicol adds up its nodes' sound in the
+order a hash table gives them, the keys reach the last bit of the sound: two
+builds of the same source differed by about one part in ten million in some
+sets (19 of the 76 that susynth keeps the sound of).
+
+Here the keys are read from the environment variable `SUSYNTH_GLICOL_HASH_KEYS`
+while the crate is compiled (`src/fixed_keys.rs`); `build.sh` gives them. They
+are the keys of the engine files susynth carried before this source came here,
+so each engine sounds as that file did. Without the variable the keys are
+aHash's own fixed ones (`cargo test`).
+
+Files: `ahash/src/fixed_keys.rs` (new), `ahash/src/random_state.rs`,
+`ahash/src/lib.rs`. Its `tests/` are left out.
