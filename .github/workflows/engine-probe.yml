@@ -1,0 +1,39 @@
+name: engine-probe
+
+# A trial: what differs between the engine susynth carries and one built
+# now as susynth's own workflow builds it?
+on:
+  push:
+    branches: [source]
+
+permissions:
+  contents: read
+
+env:
+  RUST: "1.97.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST" --profile minimal --target wasm32-wasip1 && rustup default "$RUST"
+      - run: |
+          git clone -q https://github.com/CurtisD4q/susynth /tmp/susynth && git -C /tmp/susynth checkout -q 51532e298938b01bfe403d9221988f3f09c2543b
+          gunzip -c /tmp/susynth/internal/glicolvm/glicol.wasm.gz > /tmp/carried.wasm
+          gunzip -c /tmp/susynth/internal/glicolvm/glicol-0.13.5.wasm.gz > /tmp/carried-0135.wasm
+          sha256sum /tmp/carried*.wasm
+          mkdir -p /home/runner/work/susynth/susynth && cp -r /tmp/susynth/glicol /home/runner/work/susynth/susynth/glicol && cd /home/runner/work/susynth/susynth/glicol
+          for seed in one two; do
+            rm -rf target v0135/target
+            CONST_RANDOM_SEED=$seed cargo build -q --locked --release --target wasm32-wasip1
+            (cd v0135 && CONST_RANDOM_SEED=$seed cargo build -q --locked --release --target wasm32-wasip1)
+            cp target/wasm32-wasip1/release/glicol_host.wasm /tmp/built-$seed.wasm
+            cp v0135/target/wasm32-wasip1/release/glicol_host.wasm /tmp/built-$seed-0135.wasm
+          done
+          ls -l /tmp/*.wasm
+          for pair in "built-one built-two" "built-one carried" "built-one-0135 built-two-0135" "built-one-0135 carried-0135"; do
+            set -- $pair
+            echo "== $1 against $2: $(cmp -l /tmp/$1.wasm /tmp/$2.wasm | wc -l) bytes differ"
+            cmp -l /tmp/$1.wasm /tmp/$2.wasm | head -200 | awk '{printf "%d:%s>%s ", $1, $2, $3} END {print ""}'
+          done
