@@ -5,9 +5,12 @@ folder you add to susynth and take away again, without building susynth.
 
 **Where this is.** This is version 0.3.0 and holds the reader and Glicol's samples. The reader is the half of the language
 that reads a set's text (its parts, its comments, its samples, what is wrong in it). The
-engine, which makes the sound, is not here yet, and susynth does not play a set with a
-module yet. Glicol is still built into susynth, and stays there until this module plays
-every set exactly as the built-in one does.
+engine, which makes the sound, is not here yet: Glicol's engine is still built into susynth,
+and stays there until this module plays every set exactly as the built-in one does.
+
+**What you need it for today: the samples.** susynth holds none of Glicol's samples itself.
+A set that plays one (`sp \808bd`) is not played until this module is added, and susynth
+says so, on the set's line, with this repository's address.
 
 ## Add it
 
@@ -19,8 +22,9 @@ susynth modules check glicol my-set.glicol     # its parts and mistakes, read by
 susynth modules remove glicol                  # takes it away
 ```
 
-`add` copies `module.json` and `reader.wasm` into susynth's modules folder and nothing else,
-and refuses the module if `reader.wasm` is not the file `module.json` says it is.
+`add` copies `module.json` and the files it names (`reader.wasm` and `samples.zip`) into
+susynth's modules folder and nothing else, and refuses the module if a file is not the one
+`module.json` says it is. The folder you cloned can then be deleted.
 
 ## What is in it
 
