@@ -2,12 +2,21 @@
   "susynth": 1,
   "name": "glicol",
   "kind": "language",
-  "version": "0.1.0",
-  "about": "Glicol 0.13.4: the reader only. It reads and checks a set; it does not play one yet.",
+  "version": "0.2.0",
+  "about": "Glicol 0.13.4: its reader and its samples. It reads and checks a set; it does not play one yet.",
   "license": "MIT",
   "source": "https://github.com/CurtisD4q/susynth-glicol-module",
-  "extensions": [".glicol"],
+  "extensions": [
+    ".glicol"
+  ],
   "files": {
-    "reader": { "name": "reader.wasm", "sha256": "7ac3ee1b2d8d42d64eef2e8ae0fe30c153efb98760837ea811928d27297fa5e5" }
+    "reader": {
+      "name": "reader.wasm",
+      "sha256": "7ac3ee1b2d8d42d64eef2e8ae0fe30c153efb98760837ea811928d27297fa5e5"
+    },
+    "samples": {
+      "name": "samples.zip",
+      "sha256": "7bdbc8da0f15fe0b101d3d14928461cd6240deda82bb49fa087a0fbbfb0285fb"
+    }
   }
 }
