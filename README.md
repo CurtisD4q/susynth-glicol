@@ -57,9 +57,9 @@ taken out of susynth.
 ## What was tested
 
 This reader file, with a susynth built from the same commit: `susynth modules add`, `susynth
-modules` and `susynth modules check glicol` on two small sets. It named each set's parts and a
-mistake in a comment line. It did not report a sample or a node that does not exist, which
-`susynth check` does with Glicol built in.
+modules` and `susynth modules check glicol` on three small sets. It named each set's parts and a
+mistake in a comment line. It did not report a sample that does not exist, which `susynth
+check` does with Glicol built in, nor a node that does not exist.
 
 It is built from susynth after the editor's abilities could cross to a module (steps, notes,
 takes and the rest), so it holds their answers. susynth's tests ask them of a reader built from the same source; this
