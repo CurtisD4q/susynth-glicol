@@ -1,6 +1,6 @@
 name: engine-probe
 
-# A trial: is the engine, built here from engine/, the file susynth carries?
+# A trial: is the engine built the same each time?
 on:
   push:
     branches: [source]
@@ -10,6 +10,7 @@ permissions:
 
 env:
   RUST: "1.97.0"
+  CONST_RANDOM_SEED: "susynth-glicol-module"
 
 jobs:
   build:
@@ -20,17 +21,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install "$RUST" --profile minimal --target wasm32-wasip1 && rustup default "$RUST"
-      # where susynth's own workflow builds it
       - run: |
-          echo "CARGO_HOME=$CARGO_HOME HOME=$HOME"
-          mkdir -p /home/runner/work/susynth/susynth && cp -r engine /home/runner/work/susynth/susynth/glicol && cd /home/runner/work/susynth/susynth/glicol
-          cargo build --locked --release --target wasm32-wasip1
-          (cd v0135 && cargo build --locked --release --target wasm32-wasip1)
-          sha256sum target/wasm32-wasip1/release/glicol_host.wasm v0135/target/wasm32-wasip1/release/glicol_host.wasm
-          echo "carried: 3364fd189bb7746500b84cb1ba4b844f7e1e59be9cdefc11beaa73a408f3f7dc  aa71e79177ac37f8a7336ab134b1e6b84d6294ba7d75ea618f8b4634c28cd122"
-      # a folder that is the same everywhere, with a cargo home of its own
+          echo "== in the checkout"
+          (cd engine && cargo build --locked --release --target wasm32-wasip1 && cd v0135 && cargo build --locked --release --target wasm32-wasip1)
+          sha256sum engine/target/wasm32-wasip1/release/glicol_host.wasm engine/v0135/target/wasm32-wasip1/release/glicol_host.wasm
       - run: |
-          mkdir -p /tmp/susynth-glicol-engine && cp -r engine /tmp/susynth-glicol-engine/src && cd /tmp/susynth-glicol-engine/src
+          echo "== a folder that is the same everywhere, with a cargo home of its own"
+          mkdir -p /tmp/susynth-glicol-engine && cp -r engine /tmp/susynth-glicol-engine/src && cd /tmp/susynth-glicol-engine/src && rm -rf target v0135/target
           export CARGO_HOME=/tmp/susynth-glicol-engine/cargo
           cargo build --locked --release --target wasm32-wasip1
           (cd v0135 && cargo build --locked --release --target wasm32-wasip1)
