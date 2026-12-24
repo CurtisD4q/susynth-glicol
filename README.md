@@ -28,6 +28,7 @@ and refuses the module if `reader.wasm` is not the file `module.json` says it is
 | --- | --- |
 | `module.json` | what the module says of itself, and the SHA-256 of each file |
 | `reader.wasm` | Glicol's reader, a WebAssembly file susynth runs shut in a sandbox |
+| `THIRD-PARTY.md` | the Rust crates Glicol's engine is built with, and their licences, ahead of the engine's arrival here |
 
 susynth gives the reader no files, no network, no arguments and no environment, bounds its
 memory and the time it may take, and checks what it answers.
