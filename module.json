@@ -12,16 +12,19 @@
   "files": {
     "reader": {
       "name": "reader.wasm",
-      "sha256": "b903b287dfcb8d0e55efd8faedce6ae7282703d3332d2884525f260b4fddd379"
+      "sha256": "e4bcd73ead3ecd2f3253c569fc1e234ca91bf0427e9dd39bea0806166306ab9f"
     },
     "expander": {
-      "name": "expander.wasm"
+      "name": "expander.wasm",
+      "sha256": "c4002ac9f5aa3c8b3dd6bdd4ead99bd81dcbe7c37e40dee4845de88a427bb8a9"
     },
     "engine": {
-      "name": "engine.wasm"
+      "name": "engine.wasm",
+      "sha256": "6119cb09aae83fd2eb1836c00781e8cd715a34fbd52c94f6d74b9c64c9750e64"
     },
     "engine-0-13-5": {
-      "name": "engine-0-13-5.wasm"
+      "name": "engine-0-13-5.wasm",
+      "sha256": "1002bb56290aac86d092bca2b8ed0a0862744394ce280f819e52635dc143d307"
     },
     "samples": {
       "name": "samples.zip",
