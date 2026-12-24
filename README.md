@@ -57,6 +57,5 @@ listened to: there is no sound in it yet.
 
 ## Licence
 
-This repository has no licence file yet: that is its owner's to choose. The reader is built
-from susynth's code, under susynth's licence. Glicol itself is by its own authors, under
-the MIT licence.
+MIT, the licence Glicol itself has: see `LICENSE`. Glicol is by its own authors, under
+their MIT licence.
