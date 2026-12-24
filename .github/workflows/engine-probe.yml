@@ -1,0 +1,33 @@
+name: engine-probe
+
+# A trial: is the engine, built here from engine/, the file susynth carries?
+on:
+  push:
+    branches: [source]
+
+permissions:
+  contents: read
+
+env:
+  RUST: "1.97.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST" --profile minimal --target wasm32-wasip1 && rustup default "$RUST"
+      - run: cargo build --locked --release --target wasm32-wasip1
+        working-directory: engine
+      - run: cargo build --locked --release --target wasm32-wasip1
+        working-directory: engine/v0135
+      - run: |
+          sha256sum engine/target/wasm32-wasip1/release/glicol_host.wasm engine/v0135/target/wasm32-wasip1/release/glicol_host.wasm
+          echo "carried: 3364fd189bb7746500b84cb1ba4b844f7e1e59be9cdefc11beaa73a408f3f7dc  aa71e79177ac37f8a7336ab134b1e6b84d6294ba7d75ea618f8b4634c28cd122"
+          pwd; echo "$CARGO_HOME"; rustc -vV; cargo -V
+      # again, from another folder, with nothing kept
+      - run: |
+          mkdir -p /tmp/elsewhere/deep && cp -r engine /tmp/elsewhere/deep/e && cd /tmp/elsewhere/deep/e && rm -rf target v0135/target
+          cargo build --locked --release --target wasm32-wasip1
+          (cd v0135 && cargo build --locked --release --target wasm32-wasip1)
+          sha256sum target/wasm32-wasip1/release/glicol_host.wasm v0135/target/wasm32-wasip1/release/glicol_host.wasm
