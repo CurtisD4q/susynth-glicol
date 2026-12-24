@@ -3,10 +3,11 @@
 Glicol as a module for [susynth](https://github.com/CurtisD4q/susynth): the language as a
 folder you add to susynth and take away again, without building susynth.
 
-**Where this is.** This is version 0.3.0 and holds the reader and Glicol's samples. The reader is the half of the language
-that reads a set's text (its parts, its comments, its samples, what is wrong in it). The
-engine, which makes the sound, is not here yet: Glicol's engine is still built into susynth,
-and stays there until this module plays every set exactly as the built-in one does.
+**Where this is.** This is version 0.4.0 and holds all of Glicol: its reader, what runs a
+set's JavaScript, its engine, its samples, and the source of each. susynth still has Glicol
+built in and plays with that unless it is told otherwise; started with
+`SUSYNTH_GLICOL=module` in the environment, it asks this module for everything and nothing of
+the Glicol built in.
 
 **What you need it for today: the samples.** susynth holds none of Glicol's samples itself.
 A set that plays one (`sp \808bd`) is not played until this module is added, and susynth
@@ -22,56 +23,72 @@ susynth modules check glicol my-set.glicol     # its parts and mistakes, read by
 susynth modules remove glicol                  # takes it away
 ```
 
-`add` copies `module.json` and the files it names (`reader.wasm` and `samples.zip`) into
-susynth's modules folder and nothing else, and refuses the module if a file is not the one
-`module.json` says it is. The folder you cloned can then be deleted.
+`add` copies `module.json` and the files it names into susynth's modules folder and nothing
+else, and refuses the module if a file is not the one `module.json` says it is. The folder
+you cloned can then be deleted.
 
 ## What is in it
 
 | File | What it is |
 | --- | --- |
 | `module.json` | what the module says of itself, and the SHA-256 of each file |
-| `reader.wasm` | Glicol's reader, a WebAssembly file susynth runs shut in a sandbox |
+| `reader.wasm` | Glicol's reader: it reads a set, checks it, answers what the editor and the commands ask of a language, and makes a set ready for the engine. A WebAssembly file susynth runs shut in a sandbox |
+| `expander.wasm` | what runs a set's JavaScript (between `##` and `#`), as glicol.org does. It is apart from the reader because most of it is a JavaScript engine, and susynth loads it only for a set that has any |
+| `engine.wasm` | Glicol 0.13.4's engine, which makes the sound |
+| `engine-0-13-5.wasm` | Glicol 0.13.5's engine, for a set that asks for it (`// glicol: 0.13.5`) |
 | `samples.zip` | Glicol's 54 samples, the ones glicol.org loads, as FLAC files: `sp \808bd` plays what it plays there |
-| `THIRD-PARTY.md` | the Rust crates Glicol's engine is built with, and their licences, ahead of the engine's arrival here |
+| `glicol/`, `glicoljs/`, `reader/`, `expander/` | the Go source of the reader and of what runs JavaScript |
+| `engine/` | the Rust source of the engine: a plain C interface over Glicol (`engine/src`), Glicol 0.13.4 with the changes `engine/vendor/PATCHES.md` lists, and the crates for 0.13.5 and for Glicol's own repository |
+| `build.sh` | builds the four `.wasm` files from that source, and writes their sums into `module.json` |
+| `THIRD-PARTY.md` | the Rust crates Glicol's engine is built with, and their licences |
 
-susynth gives the reader no files, no network, no arguments and no environment, bounds its
-memory and the time it may take, and checks what it answers.
+susynth gives the reader and the expander no files, no network, no arguments and no
+environment, bounds their memory and the time they may take, and checks what they answer. The
+engine is on the path the sound takes, and is not bounded that way; susynth loads it only if
+`module.json` gives its SHA-256 and the file has it.
 
-## How reader.wasm was built
-
-From susynth at commit `8286a06`, with Go 1.26.12. The build repeats: the same commit and Go
-version give the same file, byte for byte. It was built twice for this version, from two
-clones in different folders with nothing kept between them, and the two files were the same.
-The clone has to be whole and unchanged, as below: Go writes the commit into the file, so a
-shallow clone, a changed file or a git worktree gives other bytes.
+## How the files are built
 
 ```sh
-git clone https://github.com/CurtisD4q/susynth && cd susynth && git checkout 8286a06
-GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 GOFLAGS=-mod=vendor \
-  go build -buildmode=c-shared -trimpath -ldflags='-s -w -buildid=' \
-  -o reader.wasm ./internal/glicol/glicolmod
-sha256sum reader.wasm
-# b903b287dfcb8d0e55efd8faedce6ae7282703d3332d2884525f260b4fddd379
+./build.sh
 ```
 
-The reader's source is in susynth for now (`internal/glicol`). It moves here when Glicol is
-taken out of susynth.
+It needs `go`, `rustup`, `jq` and `sha256sum`, and fetches Go 1.26.12 and Rust 1.97.0 itself.
+It was checked on Linux, x86-64.
+
+The build repeats: the same source gives the same four files, byte for byte. CI builds them
+twice, on two machines, on every push, and fails if either build is not the files that are
+here (`.github/workflows/ci.yml`). The files here were themselves built by a workflow from the
+source beside them (`.github/workflows/build.yml`), not on anyone's own machine.
+
+What it takes to make them repeat is said at the top of `build.sh`. Two things are worth
+knowing:
+
+- **The engines are built in one fixed folder** (`/tmp/susynth-glicol-module-build`), because
+  cargo writes the folder into what it builds.
+- **The engines' hash tables are keyed by the build.** One of the engine's crates, aHash,
+  picked random keys for every hash table while it was compiled. So no two builds were ever
+  the same file; and since Glicol adds up its nodes' sound in the order a hash table gives
+  them, no two sounded the same to the last bit either (about one part in ten million, in 19
+  of the 76 sets susynth keeps the sound of). The copy of aHash in `engine/vendor/ahash`
+  takes the keys from `build.sh` instead. They are the keys of the two engine files susynth
+  carried before this source came here, read out of those files, so each engine here sounds
+  as that file did.
+
+The Go source is built on susynth's kit (`github.com/CurtisD4q/susynth/kit/...`, the version
+`go.mod` names): the kit is what a language is written against, and holds no Glicol.
 
 ## What was tested
 
-This reader file, with a susynth built from the same commit: `susynth modules add`, `susynth
-modules` and `susynth modules check glicol` on three small sets. It named each set's parts and a
-mistake in a comment line. It did not report a sample that does not exist, which `susynth
-check` does with Glicol built in, nor a node that does not exist.
-
-It is built from susynth after the editor's abilities could cross to a module (steps, notes,
-takes and the rest), so it holds their answers. susynth's tests ask them of a reader built from the same source; this
-file itself was not asked them, since `modules check` does not ask them yet.
-
-In susynth's own tests, this reader, run as a module, reads and checks 105 Glicol sets,
-whole and cut short, exactly as the Glicol built into susynth does. Nothing here has been
-listened to: there is no sound in it yet.
+- **The sound.** With `SUSYNTH_GLICOL=module` and this module, susynth's own tests render the
+  76 sets whose sound it keeps (`internal/live/testdata/sound.txt`) and every one is the same,
+  sample for sample, as with the Glicol built in. That is on Linux, x86-64. Nobody has
+  listened to it.
+- **The editor and the commands.** susynth's tests of its editor and of its commands pass
+  with this module in place of the Glicol built in.
+- **The source's own tests** run here on every push: the Go tests, and the engine's tests on
+  each of the three Glicols.
+- Not tested: any system but Linux on x86-64, and a build of these files on another system.
 
 ## The samples
 

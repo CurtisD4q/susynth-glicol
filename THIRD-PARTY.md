@@ -2,14 +2,26 @@
 
 A list of what is there. It is not legal advice.
 
-**What this covers.** The 85 Rust crates that susynth's `glicol/Cargo.lock` names: Glicol's
-engine and everything it is built with. The lock file read is the one at susynth commit
-`1c29860` (the file last changed in `a01e735`).
+**What this covers.** The 85 Rust crates that `engine/Cargo.lock` names: Glicol's engine and
+everything it is built with. The list was made from that lock file as susynth held it at
+commit `1c29860`, and the crates are the same here. One of them, aHash, is kept beside the
+engine with one change (`engine/vendor/ahash`, `engine/vendor/PATCHES.md`); it is under the
+MIT or Apache-2.0 licence, at its taker's choice, and its licence files are with it.
 
-**What this does not cover.** The engine is not in this module yet: version 0.1.0 holds the
-reader only (`reader.wasm`), which is Go, built from susynth's source. The Go code inside
-`reader.wasm` is not listed here. This list is written ahead of the engine's arrival, and
-has to be made again if the lock file changes.
+**The Go code** in `reader.wasm` and `expander.wasm` is not in the list below. Besides this
+repository's own source (MIT) and Go's library (BSD-3-Clause), it is:
+
+| Module | Licence | In |
+| --- | --- | --- |
+| `github.com/CurtisD4q/susynth` (its `kit/` only) | Apache-2.0 | both |
+| `github.com/dop251/goja` | MIT | `expander.wasm` |
+| `github.com/dlclark/regexp2/v2` | MIT | `expander.wasm` |
+| `github.com/go-sourcemap/sourcemap` | BSD-2-Clause | `expander.wasm` |
+| `github.com/google/pprof` | Apache-2.0 | `expander.wasm` |
+| `golang.org/x/text` | BSD-3-Clause | `expander.wasm` |
+
+The versions are those `go.mod` and `go.sum` name. This table was written by hand and has to
+be made again if they change.
 
 ## What to look at
 
