@@ -27,8 +27,14 @@ susynth modules remove glicol                  # takes it away
 else, and refuses the module if a file is not the one `module.json` says it is. The folder
 you cloned can then be deleted.
 
-A release of this module (none is out yet) holds the same as one archive,
-`glicol-0.4.1.tar.gz`: unpack it, then `susynth modules add glicol`.
+Or without git, from [its releases](https://github.com/CurtisD4q/susynth-glicol-module/releases),
+which hold the same as one archive with the licences beside it:
+
+```sh
+curl -fLO https://github.com/CurtisD4q/susynth-glicol-module/releases/download/v0.4.1/glicol-0.4.1.tar.gz
+tar xzf glicol-0.4.1.tar.gz
+susynth modules add glicol
+```
 
 ## What is in it
 
