@@ -2,6 +2,10 @@
 
 A list of what is there. It is not legal advice.
 
+The licence files themselves, of everything built into the four `.wasm` files, are in
+`LICENSE-TEXTS.txt`. `license-texts.sh` writes it, and has to be run again when a lock file of
+the engines or `go.mod` changes.
+
 **What this covers.** The 85 Rust crates that `engine/Cargo.lock` names: Glicol's engine and
 everything it is built with. The list was made from that lock file as susynth held it at
 commit `1c29860`, and the crates are the same here. One of them, aHash, is kept beside the
