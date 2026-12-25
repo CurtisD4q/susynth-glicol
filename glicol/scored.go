@@ -364,7 +364,7 @@ func (s *Set) playIn(name string, w written, section string, bpm float64) (score
 	sc := s.Score
 	sc.Rules = s.holding(section)
 	if _, in := s.here[section]; !in { // no section of the song's: scoreMistakes has not asked how much it is
-		if most, each, _ := s.asks(name, w, section, s.patternSteps()); most > maxPlay || each > maxScore {
+		if a := s.asks(name, w, section, s.patternSteps()); a.most > maxPlay || a.each > maxScore {
 			return w.part, errors.New(tooMuch)
 		}
 	}
@@ -895,12 +895,12 @@ func (s *Set) scoreMistakes() []Mistake {
 		}
 		said := map[string]bool{}
 		for _, sec := range sections {
-			most, each, per := s.asks(name, w, sec, steps)
-			if work += each; most > maxPlay || work > maxScore {
+			a := s.asks(name, w, sec, steps)
+			if work += a.each; a.most > maxPlay || work > maxScore {
 				return s.unshaped()
 			}
 			p, err := s.playIn(name, w, sec, 120)
-			work += len(p.Notes) * per
+			work += max(len(p.Notes), a.notes) * a.per
 			if work > maxScore {
 				return s.unshaped()
 			}
@@ -917,37 +917,59 @@ func (s *Set) scoreMistakes() []Mistake {
 	return out
 }
 
-// asks is how much it is to find what the chain called name, written as w,
-// plays in section: most is the most it can be, with its notes gone round
-// for as long as a part may be; each what it is however few they are; and
-// per what it is for each note there turns out to be. steps is how many
-// each pattern has.
-func (s *Set) asks(name string, w written, section string, steps map[string]int) (most, each, per int) {
+// asked is how much it is to find what a chain plays in a section, before it
+// is found.
+type asked struct {
+	most  int // the most it can be, its notes gone round for as long as a part may be
+	each  int // what it is however few its notes are
+	per   int // what it is for each note
+	notes int // about how many are worked out, though fewer may be played
+}
+
+// asks is how much it is for the chain called name, written as w, in
+// section. steps is how many each pattern has.
+func (s *Set) asks(name string, w written, section string, steps map[string]int) asked {
 	perBar, chords := float64(len(w.part.Notes))*s.Bar()/max(w.part.Beats, 1e-6), 0
-	per = 1
+	a, round, change, follows := asked{per: 1}, 1.0, 1.0, false
 	for _, r := range s.holding(section) {
-		each++
-		if chords = max(chords, len(r.Chords)); !slices.Contains(r.Names, name) {
+		a.each++
+		if r.Kind == score.KindChords {
+			chords = max(chords, len(r.Chords))
+			bars := 0.0
+			for _, c := range r.Chords {
+				bars += c.Beats
+			}
+			change = max(change, bars)
+		}
+		if !slices.Contains(r.Names, name) {
 			continue
 		}
 		switch r.Kind {
+		case score.KindFollow, score.KindArp, score.KindStrum:
+			follows = true
 		case score.KindSlide:
-			per += 1 + len(r.Notes)/16
+			a.per += 1 + len(r.Notes)/16
 		case score.KindSings:
-			each += len(r.Words)
+			a.each += len(r.Words)
 		case score.KindIn:
 			n := len(r.Steps) + steps[r.Use]
-			each += 8 * n // they are taken apart anew, and moved
+			a.each += 8 * n // they are taken apart anew, and moved
 			perBar = max(perBar, float64(n)*max(1, r.Speed))
-			if r.FromBar > 1 || r.Early > 0 {
-				per += 2 // it is played out to the section's end first
+			if r.FromBar > 1 || r.Early > 0 { // it is played out to the section's end first
+				round = max(round, float64(s.Score.Bars[section]))
+				a.per += 2
 			}
 		}
 	}
-	each += chords
-	per += chords / 16
+	if follows {
+		round = max(round, change)
+	}
+	a.each += chords
+	a.per += chords / 16
+	a.notes = int(min(perBar*min(round, score.MaxBars), 1<<40))
 	// an arpeggio or a drummer has up to 64 notes a bar of its own
-	return int(min(max(perBar, 64)*score.MaxBars*float64(per), 1<<40)), each, per
+	a.most = int(min(max(perBar, 64)*score.MaxBars*float64(a.per), 1<<40))
+	return a
 }
 
 // patternSteps are how many steps each pattern has.
