@@ -156,8 +156,16 @@ func (q seqNode) why(g Groove) string {
 	return fmt.Sprintf("goes round %s times a bar, which does not hold a whole number of pairs of %dths", strconv.FormatFloat(q.speed, 'g', 4, 64), g.Unit)
 }
 
-// seqs finds every seq of the code.
+// seqs finds every seq of the code. They are found once and kept: a set's
+// steps are asked for several times as it is read and as it is run, and in
+// a long set taking its seqs apart is most of the work. What is given is
+// shared: change nothing in it.
 func (s *Set) seqs() []seqNode {
+	s.taken.once.Do(func() { s.taken.seqs = s.readSeqs() })
+	return s.taken.seqs
+}
+
+func (s *Set) readSeqs() []seqNode {
 	var out []seqNode
 	for _, c := range s.Chains {
 		speed := 1.0

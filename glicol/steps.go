@@ -29,11 +29,16 @@ type (
 // which are more of a bar the faster it goes.
 func (s *Set) steps(bpm float64) map[string]Steps {
 	lines := s.Lines
-	placed := map[[2]int][]float64{} // each seq's steps as they are played, by its line and place
+	placed := map[[2]int][]Step{} // each seq's steps as they are played, by its line and place
 	for _, q := range s.seqs() {
-		if _, at, moved := s.played(q, bpm); moved {
-			placed[[2]int{q.line, q.from}] = at
+		steps := q.steps
+		if _, at, moved := s.played(q, bpm); moved && len(at) == len(steps) {
+			steps = slices.Clone(steps) // those the set keeps are where they are written
+			for i := range steps {
+				steps[i].At = at[i]
+			}
 		}
+		placed[[2]int{q.line, q.from}] = steps
 	}
 	type body struct {
 		seq   []Step
@@ -65,13 +70,9 @@ func (s *Set) steps(bpm float64) map[string]Steps {
 				switch words[0].text {
 				case "seq":
 					b.seqs++
-					b.seq = seqSteps(line, ln, words[1:])
+					b.seq = nil
 					if len(words) > 1 {
-						if at, ok := placed[[2]int{ln, words[1].from}]; ok && len(at) == len(b.seq) {
-							for i := range b.seq {
-								b.seq[i].At = at[i]
-							}
-						}
+						b.seq = placed[[2]int{ln, words[1].from}]
 					}
 				case "speed":
 					if len(words) > 1 {
@@ -194,6 +195,17 @@ func fieldsAt(line string, from, to int) []word {
 func seqSteps(line string, ln int, words []word) []Step {
 	var out []Step
 	n := float64(len(words))
+	// how many characters are before a byte of the line, counted on from
+	// the last one asked for: the words come in order
+	atByte, atRune := 0, 0
+	col := func(byteAt int) int {
+		if byteAt < atByte {
+			atByte, atRune = 0, 0
+		}
+		atRune += utf8.RuneCountInString(line[atByte:byteAt])
+		atByte = byteAt
+		return atRune
+	}
 	for i, w := range words {
 		parts := splitCompound(w.text)
 		for j, p := range parts {
@@ -211,7 +223,7 @@ func seqSteps(line string, ln int, words []word) []Step {
 			at := (float64(j)/float64(len(parts)) + float64(i)) / n
 			from := w.from + p.from
 			out = append(out, Step{At: at, Note: note, Span: Span{
-				Line: ln, From: runeCol(line, from), To: runeCol(line, from+len(p.text)), Text: p.text,
+				Line: ln, From: col(from), To: col(from + len(p.text)), Text: p.text,
 			}})
 		}
 	}

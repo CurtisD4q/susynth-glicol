@@ -74,7 +74,7 @@ func (conductor) OwnSound() string             { return OwnSound }
 
 func (conductor) Explain(code string, line, col int, said string) string {
 	if lines := strings.Split(code, "\n"); line >= 1 && line <= len(lines) {
-		said = Explain(said, lines[line-1], col)
+		said = explain(said, lines[line-1], strings.Join(lines[line:], "\n"), col)
 	}
 	return Advise(said)
 }
