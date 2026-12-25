@@ -3,15 +3,15 @@
 Glicol as a module for [susynth](https://github.com/CurtisD4q/susynth): the language as a
 folder you add to susynth and take away again, without building susynth.
 
-**Where this is.** This is version 0.4.0 and holds all of Glicol: its reader, what runs a
-set's JavaScript, its engine, its samples, and the source of each. susynth still has Glicol
-built in and plays with that unless it is told otherwise; started with
-`SUSYNTH_GLICOL=module` in the environment, it asks this module for everything and nothing of
-the Glicol built in.
+**susynth needs this module to play `.glicol` sets.** susynth comes with no language of its
+own: until this is added it plays nothing, and says so. This is version 0.4.0 and holds all of
+Glicol: its reader, what runs a set's JavaScript, its engine, its samples, and the source of
+each.
 
-**What you need it for today: the samples.** susynth holds none of Glicol's samples itself.
-A set that plays one (`sp \808bd`) is not played until this module is added, and susynth
-says so, naming the sample, with this repository's address.
+If you have updated susynth from 1.5.2 or older, which had Glicol inside it, your sets play
+again once you have added this. A set that uses an effect in a comment line (`// keys through
+reverb`) needs the [Sonic Pi module](https://github.com/CurtisD4q/susynth-sonicpi-module) as
+well.
 
 ## Add it
 
@@ -75,22 +75,46 @@ knowing:
   carried before this source came here, read out of those files, so each engine here sounds
   as that file did.
 
-The Go source is susynth's `internal/glicol` and `internal/glicoljs` as they were at susynth
-commit `b040900`, with only the paths it is imported by changed. susynth still holds its own
-copy, which it builds in: until Glicol is taken out of susynth, a change to one has to be made
-to the other.
+The Go source was susynth's `internal/glicol` and `internal/glicoljs`, as they were at susynth
+commit `b040900`. It lives here now, and susynth holds no copy.
 
 The Go source is built on susynth's kit (`github.com/CurtisD4q/susynth/kit/...`, the version
 `go.mod` names): the kit is what a language is written against, and holds no Glicol.
 
+## Changing the engine
+
+`engine/` is a small Rust crate around Glicol 0.13.4, whose source is in `engine/vendor` with
+the changes `engine/vendor/PATCHES.md` lists. The same source is built on each Glicol a set can
+ask for, and `engine/src/ver.rs` holds what differs between them:
+
+| Crate | Glicol | Given out as |
+| --- | --- | --- |
+| `engine/` | 0.13.4, from `engine/vendor`, with its changes | `engine.wasm`: plays every set that names none |
+| `engine/v0135/` | 0.13.5, as crates.io has it | `engine-0-13-5.wasm`: for `// glicol: 0.13.5` |
+| `engine/next/` | Glicol's repository at the commit its `Cargo.toml` names (0.14.0-dev) | not given out: tested only |
+
+`engine/tests/any.rs` is what every one of them must do. Three tools run the crate natively:
+
+```sh
+cd engine
+cargo run --release --example bench -- set.glicol        # Glicol's own speed
+cargo run --example events -- set.glicol 8 then.glicol   # every note and chain change the host is told
+cargo run --release --example render -- set.glicol 8 samples/ out.wav   # Glicol's own sound
+```
+
+`render` takes its samples from a folder of `.wav` files (Glicol's own are in its repository's
+`js/assets`), so a change of Glicol release can be heard or compared sample for sample. The sets
+in `engine/testdata/events` are kept with what `events` says of them, and `cargo test` compares
+(`UPDATE_EVENTS=1 cargo test` keeps the new).
+
 ## What was tested
 
-- **The sound.** With `SUSYNTH_GLICOL=module` and this module, susynth's own tests render the
+- **The sound.** With this module, susynth's own tests render the
   76 sets whose sound it keeps (`internal/live/testdata/sound.txt`) and every one is the same,
-  sample for sample, as with the Glicol built in. That is on Linux, x86-64. Nobody has
-  listened to it.
+  sample for sample, as with the Glicol that was then built in. That is on Linux, x86-64. One
+  set, `glass_circuit`, has been listened to.
 - **The editor and the commands.** susynth's tests of its editor and of its commands pass
-  with this module in place of the Glicol built in.
+  with this module.
 - **The source's own tests** run here on every push: the Go tests, and the engine's tests on
   each of the three Glicols.
 - Not tested: any system but Linux on x86-64, and a build of these files on another system.
