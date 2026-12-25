@@ -3,7 +3,7 @@
 // from the module's reader so that the JavaScript engine, which is most
 // of its size, is loaded only for a set that has any.
 //
-//	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -trimpath -ldflags='-s -w' -o expander.wasm ./internal/glicoljs/glicolexpand
+//	./build.sh go
 package main
 
 import (

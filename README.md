@@ -75,6 +75,11 @@ knowing:
   carried before this source came here, read out of those files, so each engine here sounds
   as that file did.
 
+The Go source is susynth's `internal/glicol` and `internal/glicoljs` as they were at susynth
+commit `b040900`, with only the paths it is imported by changed. susynth still holds its own
+copy, which it builds in: until Glicol is taken out of susynth, a change to one has to be made
+to the other.
+
 The Go source is built on susynth's kit (`github.com/CurtisD4q/susynth/kit/...`, the version
 `go.mod` names): the kit is what a language is written against, and holds no Glicol.
 
