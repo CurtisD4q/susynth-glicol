@@ -7,6 +7,7 @@ name: ci
 #   - the files are built again from the source (build.sh), twice, and are
 #     the files that are here, byte for byte: the reader, what runs a set's
 #     JavaScript, and both engines.
+#   - it packs into the archive a release holds (pack.sh).
 #   - the Go source's tests and the engine's tests pass.
 on:
   push:
@@ -44,6 +45,8 @@ jobs:
           $(jq -r '.files | to_entries[] | [.key, (.value.name // ""), (.value.sha256 // "")] | @tsv' module.json)
           EOF
           exit $bad
+      - name: It packs as a release would (pack.sh)
+        run: ./pack.sh
 
   # The files here are the ones the source builds: built again, on two
   # machines, and compared with what is committed.

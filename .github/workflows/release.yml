@@ -1,0 +1,26 @@
+name: release
+
+# Pushing a tag such as v0.4.0 publishes a release for that tag with one
+# file: glicol-0.4.0.tar.gz, which unpacks to the folder glicol that
+# `susynth modules add glicol` takes (pack.sh). The tag has to be the
+# version module.json gives, with a v before it; otherwise this fails and
+# publishes nothing. The files in it are the ones in the repository, which
+# ci.yml builds again from the source on every push.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: One archive
+        run: ./pack.sh "${GITHUB_REF_NAME#v}"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "dist/glicol-${GITHUB_REF_NAME#v}.tar.gz" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

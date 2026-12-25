@@ -27,6 +27,9 @@ susynth modules remove glicol                  # takes it away
 else, and refuses the module if a file is not the one `module.json` says it is. The folder
 you cloned can then be deleted.
 
+A release of this module (none is out yet) holds the same as one archive,
+`glicol-0.4.0.tar.gz`: unpack it, then `susynth modules add glicol`.
+
 ## What is in it
 
 | File | What it is |
@@ -40,6 +43,7 @@ you cloned can then be deleted.
 | `glicol/`, `glicoljs/`, `reader/`, `expander/` | the Go source of the reader and of what runs JavaScript |
 | `engine/` | the Rust source of the engine: a plain C interface over Glicol (`engine/src`), Glicol 0.13.4 with the changes `engine/vendor/PATCHES.md` lists, and the crates for 0.13.5 and for Glicol's own repository |
 | `build.sh` | builds the four `.wasm` files from that source, and writes their sums into `module.json` |
+| `pack.sh` | packs the module as a release holds it, with the licences, into `dist/` |
 | `THIRD-PARTY.md` | the Rust crates Glicol's engine is built with, and their licences |
 
 susynth gives the reader and the expander no files, no network, no arguments and no
