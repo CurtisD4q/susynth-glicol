@@ -27,6 +27,13 @@ repository's own source (MIT) and Go's library (BSD-3-Clause), it is:
 The versions are those `go.mod` and `go.sum` name. This table was written by hand and has to
 be made again if they change.
 
+**A table of figures in susynth's `kit/`.** `reader.wasm` holds the table of sung vowels'
+formants, 125 frequencies and 125 widths, from `kit/voice/formants.go`; `expander.wasm` does not.
+The table is copied from Sonic Pi's vowel effect. Sonic Pi's licence page, as read on 25 December
+2026, puts the design it is in under the Eclipse Public License 2.0, or GPL 2.0 or later with
+the Classpath Exception. What is to be done about the table is not settled; susynth's
+`LICENSES.md` says what was found.
+
 ## What to look at
 
 - **smartstring 1.0.1 is under MPL-2.0 (or later), and it is in the engine.** It comes in
