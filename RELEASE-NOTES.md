@@ -1,4 +1,4 @@
-# Glicol module 0.4.0
+# Glicol module 0.4.1
 
 > **susynth needs this module to play `.glicol` sets.** susynth comes with no language of its
 > own. If you have updated susynth from 1.5.2 or older, your sets play again once you have
@@ -6,10 +6,10 @@
 
 ## Add it
 
-Download `glicol-0.4.0.tar.gz` from this release, then:
+Download `glicol-0.4.1.tar.gz` from this release, then:
 
 ```
-tar xzf glicol-0.4.0.tar.gz
+tar xzf glicol-0.4.1.tar.gz
 susynth modules add glicol
 ```
 

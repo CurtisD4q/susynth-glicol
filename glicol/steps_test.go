@@ -1,7 +1,9 @@
 package glicol
 
 import (
+	"fmt"
 	"math"
+	"reflect"
 	"testing"
 )
 
@@ -61,5 +63,35 @@ func TestSeqSteps(t *testing.T) {
 	}
 	if _, ok := bass.Find(0.5, 40, 1e-3); ok {
 		t.Error("a step that names another note is not it")
+	}
+}
+
+// The seqs of a set are taken apart once and kept with it: what is asked
+// at one tempo, or with a swing, leaves them as they are written, and a
+// column is counted in characters after letters that are longer than one
+// byte.
+func TestTheStepsKeptAreNotChanged(t *testing.T) {
+	const code = "// a swing 66\n// a humanise 20\n// a vel 100 50\na: seq 60 62 64 _65 >> sawsynth 0.01 0.1\nb: seq é 60 ~h_62 é61 >> bd 0.1\n~h: choose 60"
+	s := read(code)
+	first, kept := s.steps(0), fmt.Sprint(s.seqs())
+	for _, bpm := range []float64{120, 90, 240} {
+		if a := s.steps(bpm)["a"].Steps; len(a) != 4 || a[1].At == 0.25 {
+			t.Errorf("at %v: not swung: %+v", bpm, a)
+		}
+	}
+	if now := s.steps(0); !reflect.DeepEqual(first, now) || kept != fmt.Sprint(s.seqs()) {
+		t.Errorf("the steps have changed:\n%+v\n%+v", first, now)
+	}
+	if fresh := read(code).steps(0); !reflect.DeepEqual(first, fresh) {
+		t.Errorf("a set read anew has other steps:\n%+v\n%+v", first, fresh)
+	}
+	line := s.Lines[4]
+	for _, st := range first["b"].Steps {
+		if got := string([]rune(line)[st.Span.From:st.Span.To]); got != st.Span.Text {
+			t.Errorf("a step written %q is said to be at %q", st.Span.Text, got)
+		}
+	}
+	if len(first["b"].Steps) == 0 {
+		t.Error("b has no steps: nothing was tried")
 	}
 }

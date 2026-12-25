@@ -35,6 +35,10 @@ type Set struct {
 
 	Mistakes []Mistake // the comments that cannot be done, or nearly say something
 
+	taken struct { // its seqs taken apart, once (seqs)
+		once sync.Once
+		seqs []seqNode
+	}
 }
 
 // parsed are the sets read last, the newest first: the editor asks about
