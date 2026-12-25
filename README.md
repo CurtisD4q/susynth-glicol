@@ -11,14 +11,14 @@ the Glicol built in.
 
 **What you need it for today: the samples.** susynth holds none of Glicol's samples itself.
 A set that plays one (`sp \808bd`) is not played until this module is added, and susynth
-says so, on the set's line, with this repository's address.
+says so, naming the sample, with this repository's address.
 
 ## Add it
 
 ```sh
 git clone https://github.com/CurtisD4q/susynth-glicol-module
 susynth modules add susynth-glicol-module
-susynth modules                                # lists glicol 0.3.0
+susynth modules                                # lists glicol 0.4.0
 susynth modules check glicol my-set.glicol     # its parts and mistakes, read by the module
 susynth modules remove glicol                  # takes it away
 ```
