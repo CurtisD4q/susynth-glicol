@@ -44,6 +44,7 @@ A release of this module (none is out yet) holds the same as one archive,
 | `engine/` | the Rust source of the engine: a plain C interface over Glicol (`engine/src`), Glicol 0.13.4 with the changes `engine/vendor/PATCHES.md` lists, and the crates for 0.13.5 and for Glicol's own repository |
 | `build.sh` | builds the four `.wasm` files from that source, and writes their sums into `module.json` |
 | `pack.sh` | packs the module as a release holds it, with the licences, into `dist/` |
+| `RELEASE-NOTES.md` | the text of the next release; its first line names the version, and `release-notes.sh` checks it |
 | `THIRD-PARTY.md` | the Rust crates Glicol's engine is built with, and their licences |
 
 susynth gives the reader and the expander no files, no network, no arguments and no

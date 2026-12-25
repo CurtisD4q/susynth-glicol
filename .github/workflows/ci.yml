@@ -7,7 +7,8 @@ name: ci
 #   - the files are built again from the source (build.sh), twice, and are
 #     the files that are here, byte for byte: the reader, what runs a set's
 #     JavaScript, and both engines.
-#   - it packs into the archive a release holds (pack.sh).
+#   - it packs into the archive a release holds (pack.sh), and the notes of
+#     that release are of the same version (release-notes.sh).
 #   - the Go source's tests and the engine's tests pass.
 on:
   push:
@@ -47,6 +48,8 @@ jobs:
           exit $bad
       - name: It packs as a release would (pack.sh)
         run: ./pack.sh
+      - name: RELEASE-NOTES.md is of the version module.json gives
+        run: ./release-notes.sh "v$(jq -r .version module.json)" > /dev/null
 
   # The files here are the ones the source builds: built again, on two
   # machines, and compared with what is committed.
