@@ -35,7 +35,10 @@ type Set struct {
 
 	Mistakes []Mistake // the comments that cannot be done, or nearly say something
 
-	here map[string][]score.Rule // the score lines that hold in each section (holding)
+	here       map[string][]score.Rule  // the score lines that hold in each section (holding)
+	abouts     map[string][]*score.Rule // and those about each chain (about)
+	shaped     []string                 // the chains they shape (ShapedChains)
+	unshapedAt int                      // the line of a score that is left out, being too much (unshaped); 0: it is not
 
 	taken struct { // its seqs taken apart, once (seqs)
 		once sync.Once
@@ -100,6 +103,9 @@ func read(code string) *Set {
 	s.Score = score.Score{Rules: score.Read(score.Comments(s.Lines, CommentMark)), Num: s.Num, Den: s.Den, Bars: map[string]int{}}
 	for _, sec := range s.Song.Sections {
 		s.Score.Bars[sec.Name] = sec.Bars
+	}
+	if !s.holdRules() {
+		s.unshaped()
 	}
 	s.readEngine()
 	s.readSamples()

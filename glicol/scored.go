@@ -1,6 +1,7 @@
 package glicol
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -171,16 +172,58 @@ func scoredFor(name string) string {
 // ShapedChains are the chains the set's score lines shape, in the order of
 // the code.
 func (s *Set) ShapedChains() []string {
-	var out []string
 	if len(s.Score.Rules) == 0 {
 		return nil
 	}
+	if s.shaped != nil {
+		return slices.Clone(s.shaped)
+	}
+	var out []string
 	for _, c := range s.Chains {
-		if about := s.Score.About(c.Name); len(about) > 0 && !s.standsAside(c.Name, about) {
+		if about := s.about(c.Name); len(about) > 0 && !s.standsAside(c.Name, about) {
 			out = append(out, c.Name)
 		}
 	}
 	return out
+}
+
+// about are the score lines that shape the chain called name, whatever the
+// section: score.About's, and not copies of them.
+func (s *Set) about(name string) []*score.Rule {
+	if out, had := s.abouts[name]; had {
+		return out
+	}
+	var out []*score.Rule
+	drum := drumBy(name)
+	for i := range s.Score.Rules {
+		r := &s.Score.Rules[i]
+		if r.Err != "" || r.Kind == score.KindPattern || r.Kind == score.KindAbout || r.Kind == score.KindChords {
+			continue
+		}
+		role, _ := drum(r)
+		if role != "" || slices.Contains(r.Names, name) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// drumBy finds which drum the chain called name is to a score line
+// (score.Rule.Drum). To a line that names no drums it is what its name
+// says, found once.
+func drumBy(name string) func(r *score.Rule) (role string, said bool) {
+	plain, _ := score.Rule{Kind: score.KindDrummer}.Drum(name)
+	return func(r *score.Rule) (string, bool) {
+		if r.Kind == score.KindDrummer && len(r.Drums) == 0 {
+			return plain, false
+		}
+		return r.Drum(name)
+	}
+}
+
+// slid reports whether a slide line is about the chain called name.
+func (s *Set) slid(name string) bool {
+	return slices.ContainsFunc(s.about(name), func(r *score.Rule) bool { return r.Kind == score.KindSlide })
 }
 
 // playsInstrument reports whether a plug-in, a sampled instrument or the
@@ -192,10 +235,10 @@ func (s *Set) playsInstrument(name string) bool {
 // standsAside reports whether the chain called name is only a drummer's by
 // its name, and is not one he can play: its sound is made some other way
 // (~kick is mixed from others), or it is called drums and is no kit.
-func (s *Set) standsAside(name string, about []score.Rule) bool {
-	kit := false
+func (s *Set) standsAside(name string, about []*score.Rule) bool {
+	kit, drum := false, drumBy(name)
 	for _, r := range about {
-		role, said := r.Drum(name)
+		role, said := drum(r)
 		if role == "" || said {
 			return false
 		}
@@ -320,6 +363,11 @@ func (s *Set) slideBPM(section string) float64 {
 func (s *Set) playIn(name string, w written, section string, bpm float64) (score.Part, error) {
 	sc := s.Score
 	sc.Rules = s.holding(section)
+	if _, in := s.here[section]; !in { // no section of the song's: scoreMistakes has not asked how much it is
+		if most, each, _ := s.asks(name, w, section, s.patternSteps()); most > maxPlay || each > maxScore {
+			return w.part, errors.New(tooMuch)
+		}
+	}
 	p, err := sc.Play(name, w.part, section, bpm)
 	if err != nil {
 		return w.part, err
@@ -364,6 +412,8 @@ func (s *Set) playIn(name string, w written, section string, bpm float64) (score
 const (
 	maxScore = 400_000
 	maxHeld  = 1 << 16 // the lines alone, one for each section it holds in
+	maxAbout = 1 << 17 // the lines, asked of each chain whether they are about it
+	maxPlay  = 100_000 // what one chain asks in one section
 )
 
 // tooMuch is what a set whose score is past maxScore is told.
@@ -379,14 +429,44 @@ func (s *Set) holding(section string) []score.Rule {
 }
 
 // holdRules finds the lines that hold in each section, for holding, in the
-// order of the code. It is not ok where they are more than maxHeld.
+// order of the code, and those about each chain, for about. It is not ok
+// where they are more than maxHeld or maxAbout.
 func (s *Set) holdRules() (ok bool) {
+	if len(s.Chains)*len(s.Score.Rules) > maxAbout {
+		return false
+	}
+	abouts := map[string][]*score.Rule{}
+	for _, c := range s.Chains {
+		if _, had := abouts[c.Name]; !had {
+			abouts[c.Name] = s.about(c.Name)
+		}
+	}
+	s.abouts = abouts
+	s.shaped = append([]string{}, s.ShapedChains()...)
 	s.here = map[string][]score.Rule{}
 	in := map[string][]int{} // which of the score's lines name each section
 	var all []int            // and which name none
+	// of the lines that say what a pattern is, how hard or how long, the
+	// last is the one
+	last := map[[2]string]int{}
+	pattern := func(r score.Rule) ([2]string, bool) {
+		return [2]string{r.Names[0], string(r.Kind) + r.How}, r.Kind == score.KindPattern || r.Kind == score.KindAbout
+	}
+	for i, r := range s.Score.Rules {
+		if r.Err == "" && len(r.Names) > 0 {
+			if of, is := pattern(r); is {
+				last[of] = i
+			}
+		}
+	}
 	for i, r := range s.Score.Rules {
 		if r.Err != "" {
 			continue
+		}
+		if len(r.Names) > 0 {
+			if of, is := pattern(r); is && last[of] != i {
+				continue
+			}
 		}
 		if len(r.Sections) == 0 {
 			all = append(all, i)
@@ -408,7 +488,6 @@ func (s *Set) holdRules() (ok bool) {
 			slices.Sort(which)
 		}
 		if held += len(which); held > maxHeld {
-			s.here = nil
 			return false
 		}
 		rules := make([]score.Rule, len(which))
@@ -428,10 +507,13 @@ func keyless(synth string) bool {
 
 // drummers reports whether a drummer plays the chain called name in section.
 func (s *Set) drummers(name, section string) bool {
-	return slices.ContainsFunc(s.holding(section), func(r score.Rule) bool {
-		role, _ := r.Drum(name)
-		return role != ""
-	})
+	rules, drum := s.holding(section), drumBy(name)
+	for i := range rules {
+		if role, _ := drum(&rules[i]); role != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Scored is a set as Glicol plays it in a section.
@@ -479,7 +561,7 @@ func ScoreFor(code, section string, bpm, at float64, was *Scored, now float64) *
 			p, _ := s.playIn(name, w, sec, bpm)
 			return p
 		}
-		slid := s.Score.Slid(name) && synthNode.MatchString(w.synth) && !strings.HasPrefix(w.synth, "psynth")
+		slid := s.slid(name) && synthNode.MatchString(w.synth) && !strings.HasPrefix(w.synth, "psynth")
 		p, n := play(section), 1
 		for _, sec := range s.sectionNames() {
 			n = max(n, play(sec).Voices())
@@ -667,7 +749,7 @@ func (c *Scored) Steps(bpm float64) map[string]Steps {
 func Pitches(code, name string) []int {
 	s := Parse(code)
 	w, err := s.part(name)
-	if err != nil || len(s.Score.About(name)) == 0 {
+	if err != nil || len(s.about(name)) == 0 {
 		return SeqNotes(code, name)
 	}
 	var out []int
@@ -698,7 +780,7 @@ func (s *Set) sectionNames() []string {
 // Sings are the words the set gives chain to sing, one a note, or none.
 func Sings(code, chain string) []string {
 	var out []string
-	for _, r := range Parse(code).Score.About(chain) {
+	for _, r := range Parse(code).about(chain) {
 		if r.Kind == score.KindSings {
 			out = score.Sung(r.Words)
 		}
@@ -714,17 +796,23 @@ func (s *Set) scoreMistakes() []Mistake {
 		out = append(out, Mistake{line, fmt.Sprintf(format, a...)})
 	}
 	used := false
-	if !s.holdRules() {
-		return s.unshaped()
+	if s.unshapedAt > 0 {
+		return []Mistake{{s.unshapedAt, tooMuch}}
 	}
 	shaped := s.ShapedChains()
 	for _, name := range shaped {
-		if w, err := s.part(name); err == nil && s.Score.Slid(name) && !synthNode.MatchString(w.synth) && !s.playsInstrument(name) {
-			for _, r := range s.Score.About(name) {
+		if w, err := s.part(name); err == nil && s.slid(name) && !synthNode.MatchString(w.synth) && !s.playsInstrument(name) {
+			for _, r := range s.about(name) {
 				if r.Kind == score.KindSlide {
 					say(r.Line, "// %s: %s has no pitch to slide (a synth has, a plug-in, a sampled instrument or the voice; not a drum or sp)", r.Text, name)
 				}
 			}
+		}
+	}
+	patterns := map[string]bool{}
+	for _, r := range s.Score.Rules {
+		if r.Kind == score.KindPattern && r.Err == "" {
+			patterns[r.Names[0]] = true
 		}
 	}
 	for _, r := range s.Score.Rules {
@@ -746,7 +834,7 @@ func (s *Set) scoreMistakes() []Mistake {
 			continue
 		}
 		if r.Kind == score.KindAbout {
-			if _, ok := s.Score.Pattern(r.Names[0]); !ok {
+			if !patterns[r.Names[0]] {
 				say(r.Line, "// %s: there is no pattern called %s", r.Text, r.Names[0])
 			}
 			continue
@@ -793,14 +881,9 @@ func (s *Set) scoreMistakes() []Mistake {
 		return out
 	}
 	work, sections := 0, s.sectionNames()
-	steps := map[string]int{} // how many each pattern has
-	for _, r := range s.Score.Rules {
-		if r.Kind == score.KindPattern {
-			steps[r.Names[0]] = len(r.Steps)
-		}
-	}
+	steps := s.patternSteps()
 	for _, name := range shaped {
-		about := s.Score.About(name)
+		about := s.about(name)
 		if len(about) == 0 {
 			continue
 		}
@@ -812,14 +895,12 @@ func (s *Set) scoreMistakes() []Mistake {
 		}
 		said := map[string]bool{}
 		for _, sec := range sections {
-			p, err := s.playIn(name, w, sec, 120)
-			work += len(p.Notes)
-			for _, r := range s.holding(sec) {
-				work++
-				if r.Kind == score.KindIn && slices.Contains(r.Names, name) {
-					work += 8 * (len(r.Steps) + steps[r.Use]) // they are taken apart anew, and moved
-				}
+			most, each, per := s.asks(name, w, sec, steps)
+			if work += each; most > maxPlay || work > maxScore {
+				return s.unshaped()
 			}
+			p, err := s.playIn(name, w, sec, 120)
+			work += len(p.Notes) * per
 			if work > maxScore {
 				return s.unshaped()
 			}
@@ -836,15 +917,59 @@ func (s *Set) scoreMistakes() []Mistake {
 	return out
 }
 
+// asks is how much it is to find what the chain called name, written as w,
+// plays in section: most is the most it can be, with its notes gone round
+// for as long as a part may be; each what it is however few they are; and
+// per what it is for each note there turns out to be. steps is how many
+// each pattern has.
+func (s *Set) asks(name string, w written, section string, steps map[string]int) (most, each, per int) {
+	perBar, chords := float64(len(w.part.Notes))*s.Bar()/max(w.part.Beats, 1e-6), 0
+	per = 1
+	for _, r := range s.holding(section) {
+		each++
+		if chords = max(chords, len(r.Chords)); !slices.Contains(r.Names, name) {
+			continue
+		}
+		switch r.Kind {
+		case score.KindSlide:
+			per += 1 + len(r.Notes)/16
+		case score.KindSings:
+			each += len(r.Words)
+		case score.KindIn:
+			n := len(r.Steps) + steps[r.Use]
+			each += 8 * n // they are taken apart anew, and moved
+			perBar = max(perBar, float64(n)*max(1, r.Speed))
+			if r.FromBar > 1 || r.Early > 0 {
+				per += 2 // it is played out to the section's end first
+			}
+		}
+	}
+	each += chords
+	per += chords / 16
+	// an arpeggio or a drummer has up to 64 notes a bar of its own
+	return int(min(max(perBar, 64)*score.MaxBars*float64(per), 1<<40)), each, per
+}
+
+// patternSteps are how many steps each pattern has.
+func (s *Set) patternSteps() map[string]int {
+	steps := map[string]int{}
+	for i := range s.Score.Rules {
+		if r := &s.Score.Rules[i]; r.Kind == score.KindPattern && r.Err == "" {
+			steps[r.Names[0]] = len(r.Steps)
+		}
+	}
+	return steps
+}
+
 // unshaped leaves the set's score out, for one past what a score may ask,
 // and says so.
 func (s *Set) unshaped() []Mistake {
-	line := 1
+	s.unshapedAt = 1
 	if len(s.Score.Rules) > 0 {
-		line = s.Score.Rules[0].Line
+		s.unshapedAt = s.Score.Rules[0].Line
 	}
-	s.Score.Rules, s.here = nil, nil
-	return []Mistake{{line, tooMuch}}
+	s.Score.Rules, s.here, s.abouts, s.shaped = nil, nil, nil, nil
+	return []Mistake{{s.unshapedAt, tooMuch}}
 }
 
 // sings reports whether chain plays the built-in voice.

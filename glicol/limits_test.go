@@ -13,6 +13,7 @@ const fourChains = "bass: seq 36 >> sawsynth 0.1 0.1\nkick: seq 60 >> bd 0.1\nsn
 // Limits for sections.
 func TestLimitsForSections(t *testing.T) {
 	long := "// pattern long: " + strings.Repeat("60 ", 3000) + "\n"
+	follows := "// chords C F\n// bass follows chords\n"
 	for _, c := range []struct {
 		head, line string
 		held       bool // more than is worked out
@@ -21,11 +22,19 @@ func TestLimitsForSections(t *testing.T) {
 		{fourChains, "// section s%d 1 bar: all\n// pattern p%[1]d: 60\n// bass in s%[1]d: p%[1]d\n", true},
 		{fourChains + long, "// section s%d 1 bar: all\n// bass in s%[1]d: long\n", true},
 		{fourChains + long, "// section s%d 64 bars: all\n// bass in s%[1]d: long, from bar 2\n", true},
+		{fourChains + long + "// bass in all: long\n", "// pattern long vel 100\n// pattern long len %d\n", true},
+		{fourChains + follows + "// section a 1 bar: all\n", "// pattern p: 60\n// pattern p vel 100\n// pattern p len 1\n// bass in a: p\n", false},
+		{fourChains + follows, "// bass slide 0.1 bars 1 to 64\n", true},
+		{fourChains, "kick_%d: seq 60 >> bd 0.1\n// section s%[1]d 1 bar: all\n// s%[1]d drummer rock\n", true},
 	} {
 		var b strings.Builder
 		b.WriteString(c.head)
 		for i := 0; b.Len() < 45<<10; i++ {
-			fmt.Fprintf(&b, c.line, i)
+			if line := c.line; strings.Contains(line, "%") {
+				fmt.Fprintf(&b, line, i+1)
+			} else {
+				b.WriteString(line)
+			}
 		}
 		var was, now runtime.MemStats
 		runtime.ReadMemStats(&was)
@@ -38,7 +47,7 @@ func TestLimitsForSections(t *testing.T) {
 		if said != c.held || !said && len(s.Mistakes) > 0 {
 			t.Errorf("%q: it says %.200v", c.line, s.Mistakes)
 		}
-		if got := ScoreFor(b.String(), "s1", 120, 0, nil, 0).Code; (got == b.String()) != c.held {
+		if got := ScoreFor(b.String(), s.sectionNames()[0], 120, 0, nil, 0).Code; (got == b.String()) != c.held {
 			t.Errorf("%q: held %v, and its chains shaped: %v", c.line, c.held, got != b.String())
 		}
 	}

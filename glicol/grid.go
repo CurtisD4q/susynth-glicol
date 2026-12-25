@@ -85,8 +85,8 @@ func (s *Set) Grid(name string) Grid {
 			g.Cells[i].Level, g.Cells[i].Beats = 0, 0
 		}
 	}
-	if !s.standsAside(name, s.Score.About(name)) {
-		for _, r := range s.Score.About(name) {
+	if !s.standsAside(name, s.about(name)) {
+		for _, r := range s.about(name) {
 			switch r.Kind {
 			case score.KindIn, score.KindFollow, score.KindArp, score.KindDrummer:
 				g.Why = fmt.Sprintf("line %d (// %s) says what it plays: its seq is not what is heard", r.Line, r.Text)
