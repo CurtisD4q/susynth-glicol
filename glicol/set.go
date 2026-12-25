@@ -35,6 +35,8 @@ type Set struct {
 
 	Mistakes []Mistake // the comments that cannot be done, or nearly say something
 
+	here map[string][]score.Rule // the score lines that hold in each section (holding)
+
 	taken struct { // its seqs taken apart, once (seqs)
 		once sync.Once
 		seqs []seqNode

@@ -57,10 +57,10 @@ func Keyed(code string, semitones int) (keyed string, why string) {
 
 // keyed is Keyed's change to the set, or why there cannot be one.
 func (s *Set) keyed(semitones int) (*Rewrite, string) {
-	r := s.Rewrite()
+	r, old := s.Rewrite(), s.goesOut()
 	for _, c := range s.Chains {
 		notes, drum, sample := s.chainNotes(c)
-		if drum || sample || isOld(c.Name) { // a set going out is in its own key
+		if drum || sample || old[c.Name] { // a set going out is in its own key
 			continue
 		}
 		for _, w := range notes {
@@ -81,8 +81,13 @@ func (s *Set) songMistakes() []Mistake {
 		}
 		return chainMissing(chain)
 	}
+	whys := map[int]string{} // by the key: a song's sections share a few
 	keyed := func(sec Section) string {
-		_, why := s.keyed(sec.Key)
+		why, had := whys[sec.Key]
+		if !had {
+			_, why = s.keyed(sec.Key)
+			whys[sec.Key] = why
+		}
 		return why
 	}
 	var out []Mistake
