@@ -5,7 +5,8 @@ name: release
 # `susynth modules add glicol` takes (pack.sh). The tag has to be the
 # version module.json gives, with a v before it; otherwise this fails and
 # publishes nothing. The files in it are the ones in the repository, which
-# ci.yml builds again from the source on every push.
+# ci.yml builds again from the source on every push. The release's text is
+# RELEASE-NOTES.md, which has to name the same version (release-notes.sh).
 on:
   push:
     tags: ["v*"]
@@ -18,9 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: The notes are this version's
+        run: ./release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
       - name: One archive
         run: ./pack.sh "${GITHUB_REF_NAME#v}"
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "dist/glicol-${GITHUB_REF_NAME#v}.tar.gz" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "dist/glicol-${GITHUB_REF_NAME#v}.tar.gz" --verify-tag --title "Glicol module ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
