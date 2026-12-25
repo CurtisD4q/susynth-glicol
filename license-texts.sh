@@ -66,6 +66,7 @@ for d in ("glicol_parser", "glicol_synth"):
     if open(f"{root}/engine/vendor/{d}/LICENSE").read() != open(glicol).read():
         sys.exit(f"engine/vendor/{d}/LICENSE is no longer the same as glicol's")
 add("this module's own code", f"{root}/LICENSE")
+add("the table of sung vowels' formants in susynth's kit/ (in reader.wasm)", f"{root}/licenses/formants.txt")
 add("Go's standard library and runtime: LICENSE", f"{golic}/LICENSE")
 add("Go's standard library and runtime: PATENTS", f"{golic}/PATENTS")
 

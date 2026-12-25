@@ -143,4 +143,5 @@ stored as they are, with one fixed date.
 ## Licence
 
 MIT, the licence Glicol itself has: see `LICENSE`. Glicol is by its own authors, under
-their MIT licence.
+their MIT licence. One table of figures in `reader.wasm`, the sung vowels' formants, is Sonic
+Pi's, under the Eclipse Public License 2.0: `THIRD-PARTY.md` says where it is from.

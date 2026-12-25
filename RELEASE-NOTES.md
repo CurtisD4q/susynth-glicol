@@ -59,8 +59,9 @@ who made the module.
 ## Licence
 
 MIT, as Glicol is; Glicol is by Qichao Lan and its other authors. **No licence is stated for the
-samples** by those who made them: the README says where they come from. `THIRD-PARTY.md` lists the
-Rust crates in the engine.
+samples** by those who made them: the README says where they come from. One table of
+figures in the reader, for sung vowels, is copied from Sonic Pi and is under the Eclipse Public
+License 2.0. `THIRD-PARTY.md` says more of it, and lists the Rust crates in the engine.
 
 ## Not checked
 
