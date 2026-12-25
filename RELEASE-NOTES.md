@@ -1,4 +1,4 @@
-# Glicol module 0.4.1
+# Glicol module 0.4.2
 
 > **susynth needs this module to play `.glicol` sets.** susynth comes with no language of its
 > own. If you have updated susynth from 1.5.2 or older, your sets play again once you have
@@ -6,10 +6,10 @@
 
 ## Add it
 
-Download `glicol-0.4.1.tar.gz` from this release, then:
+Download `glicol-0.4.2.tar.gz` from this release, then:
 
 ```
-tar xzf glicol-0.4.1.tar.gz
+tar xzf glicol-0.4.2.tar.gz
 susynth modules add glicol
 ```
 
@@ -27,6 +27,16 @@ then be deleted.
 It is about 36 MB (a download of about 10 MB, or 14 MB by `git clone`). susynth keeps about 40 MB
 more of it compiled for your computer, made the first time it is used, and 75 MB more once a set
 with JavaScript is read.
+
+## New since 0.4.1
+
+- A set that uses `mix ~t..` (every chain whose name begins so) can be mixed out. It was
+  refused, with "there is no chain called ~t..".
+- While two sets are mixed, a `mix ~m..` of the new set takes none of the old set's chains, and a
+  key of the new set's section moves none of the notes the old set picks from a `~a`.
+- Limits for sections.
+
+Every set plays the same sound as with 0.4.1.
 
 ## What it is
 

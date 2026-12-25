@@ -2,6 +2,7 @@ package glicol
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/CurtisD4q/susynth/kit/songmodel"
@@ -12,11 +13,56 @@ import (
 // gives way.
 const OldPrefix = "mixedout_"
 
-var refName = regexp.MustCompile(`~([a-z][a-z0-9_]*)`)
+// hiddenPrefixes start the names of the chains of a set going out that are
+// not heard by themselves (~amp): the first that no ~name.. of the new set
+// (every chain whose name begins so) would take for its own.
+var hiddenPrefixes = []string{OldPrefix, "set" + OldPrefix, "was" + OldPrefix, "once" + OldPrefix}
 
-// isOld reports whether a chain is one of a set going out (MixOut).
+var refName = regexp.MustCompile(`~([a-z][a-z0-9_]*)(\.\.)?`)
+
+// mixBefore is the part of a line before a ~name.. that mix takes.
+var mixBefore = regexp.MustCompile(`\bmix\b[^>]*$`)
+
+// isOld reports whether a chain is one of a set going out (MixOut), but for
+// one of a letter (goesOut).
 func isOld(name string) bool {
-	return strings.HasPrefix(strings.TrimPrefix(name, "~"), OldPrefix)
+	if n, hidden := strings.CutPrefix(name, "~"); hidden {
+		return slices.ContainsFunc(hiddenPrefixes, func(p string) bool { return strings.HasPrefix(n, p) })
+	}
+	return strings.HasPrefix(name, OldPrefix)
+}
+
+// goesOut are the set's chains that are a set's going out: those named so,
+// and those of a letter that only they take.
+func (s *Set) goesOut() map[string]bool {
+	out := map[string]bool{}
+	for _, c := range s.Chains {
+		if isOld(c.Name) {
+			out[c.Name] = true
+		}
+	}
+	if len(out) == 0 {
+		return out
+	}
+	others := map[string]bool{} // what the new set's chains take
+	taken := map[string]bool{}
+	for _, c := range s.Chains {
+		for _, line := range s.Lines[c.First-1 : c.Last] {
+			for _, ref := range chainRef.FindAllString(stripComment(line), -1) {
+				if out[c.Name] {
+					taken[ref] = true
+				} else if ref != c.Name {
+					others[ref] = true
+				}
+			}
+		}
+	}
+	for _, c := range s.Chains {
+		if len(c.Name) == 2 && c.Name[0] == '~' && taken[c.Name] && !others[c.Name] {
+			out[c.Name] = true
+		}
+	}
+	return out
 }
 
 // MixOut is code as it plays beside a set being mixed in, the code
@@ -30,12 +76,29 @@ func isOld(name string) bool {
 func MixOut(code, beside string) string {
 	names := map[string]bool{}
 	taken := map[string]bool{}
-	for _, c := range Chains(code) {
+	chains := Chains(code)
+	for _, c := range chains {
 		names[strings.TrimPrefix(c.Name, "~")] = true
 		taken[c.Name] = true
 	}
 	for _, c := range Chains(beside) {
 		taken[c.Name] = true
+	}
+	// the new set's ~name.. takes every chain that begins so: none of these
+	var wide []string
+	for _, line := range Parse(beside).Lines {
+		for _, m := range refName.FindAllStringSubmatch(stripComment(line), -1) {
+			if m[2] != "" {
+				wide = append(wide, m[1])
+			}
+		}
+	}
+	caught := func(name string) bool {
+		return slices.ContainsFunc(wide, func(w string) bool { return strings.HasPrefix(name, w) })
+	}
+	hidden := OldPrefix
+	if i := slices.IndexFunc(hiddenPrefixes, func(p string) bool { return !caught(p) }); i >= 0 {
+		hidden = hiddenPrefixes[i]
 	}
 	besideBuses := map[string]bool{}
 	for _, b := range Buses(beside) {
@@ -49,13 +112,13 @@ func MixOut(code, beside string) string {
 			return OldPrefix + name
 		}
 		if len(n) != 1 {
-			return "~" + OldPrefix + n
+			return "~" + hidden + n
 		}
 		if l, ok := letters[n]; ok {
 			return l
 		}
 		for ; free <= 'z'; free++ {
-			if l := "~" + string(free); !taken[l] {
+			if l := "~" + string(free); !taken[l] && !caught(string(free)) {
 				taken[l], letters[n] = true, l
 				return l
 			}
@@ -134,15 +197,48 @@ func MixOut(code, beside string) string {
 		if m := chainStart.FindStringSubmatchIndex(body); m != nil {
 			body = body[:m[2]] + rename(body[m[2]:m[3]]) + body[m[3]:]
 		}
-		body = refName.ReplaceAllStringFunc(body, func(r string) string {
-			if names[r[1:]] {
-				return rename(r)
-			}
-			return r // ~input, and a name this code does not have
-		})
+		var done strings.Builder
+		last := 0
+		for _, m := range refName.FindAllStringSubmatchIndex(body, -1) {
+			ref := body[m[0]:m[1]]
+			switch prefix, all := strings.CutSuffix(ref, ".."); {
+			case all:
+				ref = everyNamed(prefix, chains, hidden, rename, mixBefore.MatchString(body[:m[0]]))
+			case names[ref[1:]]:
+				ref = rename(ref)
+			} // else ~input, and a name this code does not have
+			done.WriteString(body[last:m[0]] + ref)
+			last = m[1]
+		}
+		body = done.String() + body[last:]
 		out = append(out, body+comment)
 	}
 	return strings.Join(out, "\n")
+}
+
+// everyNamed is prefix.. (every chain whose name begins with prefix) as it
+// is of chains renamed by rename: those of a letter have lost their first
+// letters, and are named one by one, which only mix can do.
+func everyNamed(prefix string, chains []Chain, hidden string, rename func(string) string, mix bool) string {
+	var refs []string
+	for _, c := range chains {
+		if !strings.HasPrefix(c.Name, prefix) {
+			continue
+		}
+		if len(c.Name) == 2 {
+			refs = append(refs, rename(c.Name))
+		} else if all := "~" + hidden + prefix[1:] + ".."; !slices.Contains(refs, all) {
+			refs = append(refs, all)
+		}
+	}
+	slices.SortStableFunc(refs, func(a, b string) int { return len(b) - len(a) }) // the many first
+	switch {
+	case len(refs) == 0:
+		return prefix + ".." // Glicol says it names none
+	case !mix:
+		return refs[0]
+	}
+	return strings.Join(refs, " ")
 }
 
 var keyWord = regexp.MustCompile(`\bsidechain\s+([a-z][a-z0-9_]*)`)
