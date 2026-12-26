@@ -34,6 +34,9 @@ with JavaScript is read.
   refused, with "there is no chain called ~t..".
 - While two sets are mixed, a `mix ~m..` of the new set takes none of the old set's chains, and a
   key of the new set's section moves none of the notes the old set picks from a `~a`.
+- A set with swing or humanise whose `seq` picks notes from a chain (`~n: choose 72 75`) can be
+  mixed out, and so can one that writes `~n_60`. Both were refused, with "there is no chain
+  called ~n".
 - Limits for sections.
 
 Every set plays the same sound as with 0.4.1.
